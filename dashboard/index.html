@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LeanClaw Dashboard</title>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0a0a0a;
+      color: #e0e0e0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .header {
+      background: #1a1a1a;
+      padding: 1rem 1.5rem;
+      border-bottom: 1px solid #333;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .header h1 { font-size: 1.25rem; color: #4fc3f7; }
+    .header-right { display: flex; align-items: center; gap: 1.5rem; }
+    .status { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; }
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      animation: pulse 2s infinite;
+    }
+    .status-dot.online { background: #4caf50; }
+    .status-dot.offline { background: #f44336; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    .current-task {
+      font-size: 0.8125rem;
+      color: #ff9800;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .current-task .spinner {
+      width: 12px; height: 12px;
+      border: 2px solid #ff9800; border-top-color: transparent;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .main { flex: 1; display: flex; overflow: hidden; }
+    .sidebar {
+      width: 300px; background: #111;
+      border-right: 1px solid #333;
+      display: flex; flex-direction: column;
+    }
+    .tabs { display: flex; border-bottom: 1px solid #333; }
+    .tab {
+      flex: 1; padding: 0.6rem; background: none; border: none;
+      color: #888; cursor: pointer; font-size: 0.7rem;
+      text-transform: uppercase; letter-spacing: 0.5px;
+      transition: color 0.2s;
+    }
+    .tab:hover { color: #fff; }
+    .tab.active { color: #4fc3f7; border-bottom: 2px solid #4fc3f7; }
+    .tab-panel { flex: 1; overflow-y: auto; padding: 1rem; }
+    .panel-title {
+      font-size: 0.8125rem; color: #888;
+      margin-bottom: 0.75rem; text-transform: uppercase; letter-spacing: 1px;
+    }
+    .chat-container { flex: 1; display: flex; flex-direction: column; padding: 1rem; }
+    .messages {
+      flex: 1; overflow-y: auto; margin-bottom: 1rem;
+      display: flex; flex-direction: column; gap: 0.75rem;
+    }
+    .msg {
+      max-width: 80%; padding: 0.75rem 1rem;
+      border-radius: 12px; font-size: 0.9375rem; line-height: 1.5;
+      animation: fadeIn 0.3s ease;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .msg.user { align-self: flex-end; background: #1565c0; color: #fff; }
+    .msg.assistant { align-self: flex-start; background: #1e1e1e; color: #e0e0e0; }
+    .msg.async-reply {
+      align-self: flex-start; background: #1e1e1e; color: #e0e0e0;
+      border-left: 3px solid #ff9800;
+    }
+    .msg.proactive {
+      align-self: flex-start; background: #1e1e1e; color: #e0e0e0;
+      border-left: 3px solid #9c27b0;
+    }
+    .msg-label {
+      font-size: 0.6875rem; text-transform: uppercase;
+      margin-bottom: 0.25rem; font-weight: 600;
+    }
+    .msg-label.async { color: #ff9800; }
+    .msg-label.proactive { color: #9c27b0; }
+    .msg.system {
+      align-self: center; background: #2d1f1f; color: #ff9800;
+      font-size: 0.8125rem; border: 1px solid #5d4037;
+    }
+    .input-area { display: flex; gap: 0.5rem; }
+    .input-area input {
+      flex: 1; padding: 0.75rem 1rem;
+      background: #1e1e1e; border: 1px solid #444;
+      border-radius: 8px; color: #e0e0e0; font-size: 0.9375rem;
+    }
+    .input-area input:focus { outline: none; border-color: #4fc3f7; }
+    .input-area button {
+      padding: 0.75rem 1.5rem; background: #4fc3f7;
+      border: none; border-radius: 8px; color: #000; font-weight: 600; cursor: pointer;
+    }
+    .input-area button:hover { background: #29b6f6; }
+    .activity-item {
+      padding: 0.75rem; border-bottom: 1px solid #1a1a1a; font-size: 0.8125rem;
+    }
+    .activity-time { color: #666; font-size: 0.6875rem; }
+    .badge {
+      display: inline-block; padding: 0.1rem 0.4rem;
+      border-radius: 4px; font-size: 0.6875rem; margin-left: 0.5rem;
+    }
+    .badge.reply { background: #1a237e; color: #9fa8da; }
+    .badge.thought { background: #4a148c; color: #ce93d8; }
+    .badge.status { background: #1b5e20; color: #a5d6a7; }
+    .fact-item {
+      padding: 0.5rem; margin-bottom: 0.5rem;
+      background: #1a1a1a; border-radius: 6px; border-left: 3px solid #4fc3f7;
+    }
+    .fact-category {
+      font-size: 0.6875rem; text-transform: uppercase; color: #4fc3f7; margin-bottom: 0.125rem;
+    }
+    .fact-content { font-size: 0.8125rem; }
+    .fact-confidence { font-size: 0.6875rem; color: #888; }
+    .personality-item {
+      padding: 0.5rem; margin-bottom: 0.5rem; background: #1a1a1a; border-radius: 6px;
+    }
+    .personality-key {
+      font-size: 0.6875rem; text-transform: uppercase; color: #4fc3f7; margin-bottom: 0.125rem;
+    }
+    .personality-value { font-size: 0.8125rem; }
+    .personality-reason { font-size: 0.6875rem; color: #666; font-style: italic; }
+    .agenda-item {
+      padding: 0.75rem; margin-bottom: 0.5rem; background: #1a1a1a; border-radius: 6px;
+    }
+    .agenda-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem; }
+    .agenda-summary { font-size: 0.8125rem; }
+    .agenda-status {
+      font-size: 0.625rem; text-transform: uppercase; padding: 0.1rem 0.4rem;
+      border-radius: 4px; font-weight: 600;
+    }
+    .agenda-status.pending { background: #37474f; color: #90a4ae; }
+    .agenda-status.active { background: #e65100; color: #ffcc80; }
+    .agenda-status.done { background: #1b5e20; color: #a5d6a7; }
+    .agenda-status.cancelled { background: #4a148c; color: #ce93d8; }
+    .agenda-status.blocked { background: #b71c1c; color: #ef9a9a; }
+    .agenda-priority { font-size: 0.6875rem; color: #888; }
+    .capacity-bar {
+      height: 6px; background: #333; border-radius: 3px; margin-bottom: 1rem; overflow: hidden;
+    }
+    .capacity-fill {
+      height: 100%; border-radius: 3px; transition: width 0.3s;
+    }
+    .capacity-label { font-size: 0.6875rem; color: #888; margin-bottom: 0.25rem; }
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem; }
+    .stat-box { background: #1a1a1a; padding: 0.75rem; border-radius: 6px; text-align: center; }
+    .stat-value { font-size: 1.5rem; font-weight: 600; color: #4fc3f7; }
+    .stat-label { font-size: 0.6875rem; color: #666; text-transform: uppercase; }
+  </style>
+</head>
+<body x-data="dashboard()" x-init="init()">
+  <div class="header">
+    <h1>LeanClaw</h1>
+    <div class="header-right">
+      <template x-if="currentTask">
+        <div class="current-task">
+          <div class="spinner"></div>
+          <span x-text="currentTask"></span>
+        </div>
+      </template>
+      <div class="status">
+        <span class="status-dot" :class="connected ? 'online' : 'offline'"></span>
+        <span x-text="connected ? 'Online' : 'Offline'"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="sidebar">
+      <div class="tabs">
+        <button class="tab" :class="tab === 'activity' && 'active'" @click="tab = 'activity'">Activity</button>
+        <button class="tab" :class="tab === 'memory' && 'active'" @click="tab = 'memory'">Memory</button>
+        <button class="tab" :class="tab === 'identity' && 'active'" @click="tab = 'identity'">Identity</button>
+        <button class="tab" :class="tab === 'agenda' && 'active'" @click="tab = 'agenda'">Agenda</button>
+      </div>
+
+      <!-- Activity tab -->
+      <div class="tab-panel" x-show="tab === 'activity'">
+        <div class="panel-title">Recent Activity</div>
+        <template x-for="a in activities" :key="a.id">
+          <div class="activity-item">
+            <span class="activity-time" x-text="a.time"></span>
+            <span class="badge" :class="a.type" x-text="a.type"></span>
+            <div x-text="a.text"></div>
+          </div>
+        </template>
+        <template x-if="!activities.length">
+          <div style="color: #666; font-size: 0.8125rem;">No activity yet</div>
+        </template>
+      </div>
+
+      <!-- Memory tab -->
+      <div class="tab-panel" x-show="tab === 'memory'">
+        <div class="panel-title">Semantic Facts</div>
+        <template x-for="f in facts" :key="f.id">
+          <div class="fact-item">
+            <div class="fact-category" x-text="f.category"></div>
+            <div class="fact-content" x-text="f.content"></div>
+            <div class="fact-confidence" x-text="Math.round(f.confidence * 100) + '% confidence'"></div>
+          </div>
+        </template>
+        <template x-if="!facts.length">
+          <div style="color: #666; font-size: 0.8125rem;">No facts stored yet</div>
+        </template>
+      </div>
+
+      <!-- Identity tab -->
+      <div class="tab-panel" x-show="tab === 'identity'">
+        <div class="panel-title">Personality</div>
+        <template x-for="p in personalityEntries" :key="p.key">
+          <div class="personality-item">
+            <div class="personality-key" x-text="p.key"></div>
+            <div class="personality-value" x-text="p.value"></div>
+            <div class="personality-reason" x-show="p.reason" x-text="p.reason"></div>
+          </div>
+        </template>
+        <div class="panel-title" style="margin-top: 1.5rem;">Statistics</div>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-value" x-text="stats.episodic"></div>
+            <div class="stat-label">Episodes</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-value" x-text="stats.semantic"></div>
+            <div class="stat-label">Facts</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-value" x-text="stats.agenda"></div>
+            <div class="stat-label">Agenda</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-value" x-text="stats.tokens"></div>
+            <div class="stat-label">Tokens</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Agenda tab -->
+      <div class="tab-panel" x-show="tab === 'agenda'">
+        <div class="panel-title">Working Memory</div>
+        <div class="capacity-label" x-text="openAgendaCount + '/5 slots used'"></div>
+        <div class="capacity-bar">
+          <div class="capacity-fill" :style="'width:' + (openAgendaCount / 5 * 100) + '%; background:' + (openAgendaCount >= 5 ? '#f44336' : openAgendaCount >= 3 ? '#ff9800' : '#4caf50')"></div>
+        </div>
+        <template x-for="a in agendaItems" :key="a.id">
+          <div class="agenda-item">
+            <div class="agenda-header">
+              <span class="agenda-status" :class="a.status" x-text="a.status"></span>
+              <span class="agenda-priority" x-text="'P' + a.priority"></span>
+            </div>
+            <div class="agenda-summary" x-text="a.summary"></div>
+          </div>
+        </template>
+        <template x-if="!agendaItems.length">
+          <div style="color: #666; font-size: 0.8125rem;">No agenda items</div>
+        </template>
+      </div>
+    </div>
+
+    <div class="chat-container">
+      <div class="messages" id="messages">
+        <template x-for="m in messages" :key="m.id">
+          <div>
+            <template x-if="m.async">
+              <div class="msg async-reply">
+                <div class="msg-label async" x-text="'Re: ' + (m.re || 'deep work')"></div>
+                <div x-text="m.content"></div>
+              </div>
+            </template>
+            <template x-if="m.proactive">
+              <div class="msg proactive">
+                <div class="msg-label proactive">Unprompted</div>
+                <div x-text="m.content"></div>
+              </div>
+            </template>
+            <template x-if="!m.async && !m.proactive && m.role === 'user'">
+              <div class="msg user" x-text="m.content"></div>
+            </template>
+            <template x-if="!m.async && !m.proactive && m.role === 'assistant'">
+              <div class="msg assistant" x-text="m.content"></div>
+            </template>
+            <template x-if="!m.async && !m.proactive && m.role === 'system'">
+              <div class="msg system" x-text="m.content"></div>
+            </template>
+          </div>
+        </template>
+      </div>
+      <div class="input-area">
+        <input type="text" x-model="input" placeholder="Type a message..." @keyup.enter="send()">
+        <button @click="send()">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function dashboard() {
+      let msgCounter = 0;
+      let activityCounter = 0;
+
+      return {
+        connected: false,
+        tab: 'activity',
+        input: '',
+        messages: [],
+        activities: [],
+        facts: [],
+        personalityEntries: [],
+        agendaItems: [],
+        stats: { episodic: 0, semantic: 0, tokens: 0, agenda: 0 },
+        currentTask: null,
+        ws: null,
+
+        get openAgendaCount() {
+          return this.agendaItems.filter(a => ['pending', 'active', 'blocked'].includes(a.status)).length;
+        },
+
+        init() {
+          this.connectWs();
+          this.fetchAll();
+          setInterval(() => this.fetchAll(), 15000);
+        },
+
+        connectWs() {
+          const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+          this.ws = new WebSocket(`${proto}//${location.host}`);
+
+          this.ws.onopen = () => { this.connected = true; };
+          this.ws.onclose = () => {
+            this.connected = false;
+            setTimeout(() => this.connectWs(), 3000);
+          };
+          this.ws.onerror = () => {};
+
+          this.ws.onmessage = (e) => {
+            const msg = JSON.parse(e.data);
+            this.handleWsEvent(msg);
+          };
+        },
+
+        handleWsEvent(msg) {
+          const { type, data } = msg;
+
+          if (type === 'reply') {
+            const m = {
+              id: ++msgCounter,
+              role: 'assistant',
+              content: data.content,
+              async: data.async || false,
+              proactive: data.proactive || false,
+              re: data.re || null,
+            };
+            this.messages.push(m);
+            this.scrollChat();
+            this.addActivity('reply', data.content.slice(0, 80));
+          }
+
+          if (type === 'status') {
+            if (data.state === 'working') {
+              this.currentTask = data.task;
+            } else {
+              this.currentTask = null;
+            }
+            this.addActivity('status', `${data.task}: ${data.state}`);
+            this.fetchAgenda();
+          }
+
+          if (type === 'thought') {
+            this.addActivity('thought', typeof data === 'string' ? data : data.content || '');
+          }
+
+          if (type === 'snapshot') {
+            if (data.agenda) this.agendaItems = data.agenda;
+          }
+        },
+
+        addActivity(type, text) {
+          this.activities.unshift({
+            id: ++activityCounter,
+            type,
+            text: text.slice(0, 120),
+            time: new Date().toLocaleTimeString(),
+          });
+          if (this.activities.length > 30) this.activities.pop();
+        },
+
+        async send() {
+          const text = this.input.trim();
+          if (!text) return;
+          this.input = '';
+
+          this.messages.push({ id: ++msgCounter, role: 'user', content: text });
+          this.scrollChat();
+
+          try {
+            const res = await fetch('/api/chat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ message: text, channel: 'dashboard' }),
+            });
+            if (!res.ok) {
+              this.messages.push({ id: ++msgCounter, role: 'system', content: 'Failed to send' });
+            }
+          } catch (err) {
+            this.messages.push({ id: ++msgCounter, role: 'system', content: 'Error: ' + err.message });
+          }
+        },
+
+        scrollChat() {
+          this.$nextTick(() => {
+            const el = document.getElementById('messages');
+            if (el) el.scrollTop = el.scrollHeight;
+          });
+        },
+
+        async fetchAll() {
+          await Promise.allSettled([
+            this.fetchStats(),
+            this.fetchFacts(),
+            this.fetchPersonality(),
+            this.fetchAgenda(),
+          ]);
+        },
+
+        async fetchStats() {
+          try {
+            const res = await fetch('/api/stats');
+            this.stats = await res.json();
+          } catch {}
+        },
+
+        async fetchFacts() {
+          try {
+            const res = await fetch('/api/memory');
+            this.facts = await res.json();
+          } catch {}
+        },
+
+        async fetchPersonality() {
+          try {
+            const res = await fetch('/api/personality');
+            this.personalityEntries = await res.json();
+          } catch {}
+        },
+
+        async fetchAgenda() {
+          try {
+            const res = await fetch('/api/agenda');
+            this.agendaItems = await res.json();
+          } catch {}
+        },
+      };
+    }
+  </script>
+</body>
+</html>

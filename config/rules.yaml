@@ -1,0 +1,7 @@
+active_hours: "08:00-23:00"
+think_interval_minutes: 15
+max_daily_tokens: 50000
+forbidden_topics: []
+personality_lock: false
+working_memory_cap: 5
+deep_work_timeout_minutes: 10
