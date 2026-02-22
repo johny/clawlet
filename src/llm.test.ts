@@ -66,7 +66,7 @@ describe('complete', () => {
         message: {
           content: '',
           tool_calls: [
-            { id: 'tc1', function: { name: 'read_file', arguments: '{"path":"/tmp/test"}' } },
+            { id: 'tc1', type: 'function', function: { name: 'read_file', arguments: '{"path":"/tmp/test"}' } },
           ],
         },
       }],

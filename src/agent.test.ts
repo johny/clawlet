@@ -35,7 +35,7 @@ import { complete } from './llm.js';
 import { executeTool } from './tools.js';
 import { getDueSchedules, markScheduleRun } from './schedule.js';
 import {
-  initDb, closeDb, appendEpisodic, getPersonalityAsObject, getTokenUsage, addTokens,
+  initDb, closeDb, appendEpisodic, getPersonalityAsObject, addTokens,
   upsertSemantic, getAllSemanticFacts, upsertPersonalityKey, getRecentEpisodic,
   episodicTokenCount, markEpisodicConsolidated,
 } from './memory.js';

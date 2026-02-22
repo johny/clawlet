@@ -53,10 +53,12 @@ export async function complete(
 
   return {
     content: message.content || '',
-    toolCalls: message.tool_calls?.map((tc) => ({
-      id: tc.id,
-      name: tc.function.name,
-      arguments: JSON.parse(tc.function.arguments),
-    })),
+    toolCalls: message.tool_calls
+      ?.filter((tc): tc is Extract<typeof tc, { type: 'function' }> => tc.type === 'function')
+      .map((tc) => ({
+        id: tc.id,
+        name: tc.function.name,
+        arguments: JSON.parse(tc.function.arguments),
+      })),
   };
 }
