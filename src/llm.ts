@@ -10,8 +10,8 @@ if (!apiKey) {
   throw new Error('OPENROUTER_API_KEY environment variable is required. Copy .env.example to .env and add your API key.');
 }
 
-const FAST_MODEL = process.env.LEANCLAW_FAST_MODEL || 'meta-llama/llama-3.1-8b-instruct';
-const DEEP_MODEL = process.env.LEANCLAW_MODEL || 'anthropic/claude-sonnet-4';
+const FAST_MODEL = process.env.CLAWLET_FAST_MODEL || 'meta-llama/llama-3.1-8b-instruct';
+const DEEP_MODEL = process.env.CLAWLET_MODEL || 'anthropic/claude-sonnet-4';
 
 const DEFAULT_TEMPS: Record<LLMTier, number> = { fast: 0.3, deep: 0.7 };
 
@@ -19,8 +19,8 @@ const client = new OpenAI({
   baseURL: process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1',
   apiKey,
   defaultHeaders: {
-    'HTTP-Referer': process.env.LEANCLAW_URL || 'http://localhost:3000',
-    'X-Title': 'LeanClaw',
+    'HTTP-Referer': process.env.CLAWLET_URL || 'http://localhost:3000',
+    'X-Title': 'Clawlet',
   },
 });
 

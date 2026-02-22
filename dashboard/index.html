@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>LeanClaw Dashboard</title>
+  <title>Clawlet Dashboard</title>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -51,12 +51,12 @@
       border-right: 1px solid #333;
       display: flex; flex-direction: column;
     }
-    .tabs { display: flex; border-bottom: 1px solid #333; }
+    .tabs { display: flex; border-bottom: 1px solid #333; flex-wrap: wrap; }
     .tab {
       flex: 1; padding: 0.6rem; background: none; border: none;
-      color: #888; cursor: pointer; font-size: 0.7rem;
+      color: #888; cursor: pointer; font-size: 0.65rem;
       text-transform: uppercase; letter-spacing: 0.5px;
-      transition: color 0.2s;
+      transition: color 0.2s; min-width: 0;
     }
     .tab:hover { color: #fff; }
     .tab.active { color: #4fc3f7; border-bottom: 2px solid #4fc3f7; }
@@ -122,6 +122,7 @@
     .badge.reply { background: #1a237e; color: #9fa8da; }
     .badge.thought { background: #4a148c; color: #ce93d8; }
     .badge.status { background: #1b5e20; color: #a5d6a7; }
+    .badge.worklog { background: #33691e; color: #c5e1a5; }
     .fact-item {
       padding: 0.5rem; margin-bottom: 0.5rem;
       background: #1a1a1a; border-radius: 6px; border-left: 3px solid #4fc3f7;
@@ -142,7 +143,7 @@
     .agenda-item {
       padding: 0.75rem; margin-bottom: 0.5rem; background: #1a1a1a; border-radius: 6px;
     }
-    .agenda-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem; }
+    .agenda-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem; gap: 0.25rem; }
     .agenda-summary { font-size: 0.8125rem; }
     .agenda-status {
       font-size: 0.625rem; text-transform: uppercase; padding: 0.1rem 0.4rem;
@@ -154,6 +155,10 @@
     .agenda-status.cancelled { background: #4a148c; color: #ce93d8; }
     .agenda-status.blocked { background: #b71c1c; color: #ef9a9a; }
     .agenda-priority { font-size: 0.6875rem; color: #888; }
+    .domain-badge {
+      font-size: 0.625rem; background: #1a237e; color: #9fa8da;
+      padding: 0.1rem 0.3rem; border-radius: 3px;
+    }
     .capacity-bar {
       height: 6px; background: #333; border-radius: 3px; margin-bottom: 1rem; overflow: hidden;
     }
@@ -165,11 +170,32 @@
     .stat-box { background: #1a1a1a; padding: 0.75rem; border-radius: 6px; text-align: center; }
     .stat-value { font-size: 1.5rem; font-weight: 600; color: #4fc3f7; }
     .stat-label { font-size: 0.6875rem; color: #666; text-transform: uppercase; }
+    .worklog-entry {
+      padding: 0.5rem; margin-bottom: 0.5rem; background: #1a1a1a; border-radius: 4px;
+      font-family: monospace; font-size: 0.75rem; white-space: pre-wrap; word-break: break-word;
+    }
+    .worklog-step { color: #4fc3f7; font-weight: 600; }
+    .sched-input {
+      width: 100%; padding: 0.5rem; background: #1e1e1e; border: 1px solid #444;
+      border-radius: 6px; color: #e0e0e0; font-size: 0.8125rem; margin-bottom: 0.5rem;
+    }
+    .sched-input:focus { outline: none; border-color: #4fc3f7; }
+    .sched-btn {
+      padding: 0.4rem 0.8rem; background: #4fc3f7; border: none; border-radius: 4px;
+      color: #000; font-size: 0.75rem; cursor: pointer; font-weight: 600;
+    }
+    .sched-btn:hover { background: #29b6f6; }
+    .sched-action {
+      font-size: 0.625rem; background: #333; border: none; color: #aaa;
+      padding: 0.2rem 0.4rem; border-radius: 3px; cursor: pointer;
+    }
+    .sched-action:hover { background: #444; color: #fff; }
+    .sched-action.danger { color: #f44336; }
   </style>
 </head>
 <body x-data="dashboard()" x-init="init()">
   <div class="header">
-    <h1>LeanClaw</h1>
+    <h1>Clawlet</h1>
     <div class="header-right">
       <template x-if="currentTask">
         <div class="current-task">
@@ -191,6 +217,8 @@
         <button class="tab" :class="tab === 'memory' && 'active'" @click="tab = 'memory'">Memory</button>
         <button class="tab" :class="tab === 'identity' && 'active'" @click="tab = 'identity'">Identity</button>
         <button class="tab" :class="tab === 'agenda' && 'active'" @click="tab = 'agenda'">Agenda</button>
+        <button class="tab" :class="tab === 'thinking' && 'active'" @click="tab = 'thinking'">Thinking</button>
+        <button class="tab" :class="tab === 'schedules' && 'active'" @click="tab = 'schedules'">Sched</button>
       </div>
 
       <!-- Activity tab -->
@@ -215,7 +243,10 @@
           <div class="fact-item">
             <div class="fact-category" x-text="f.category"></div>
             <div class="fact-content" x-text="f.content"></div>
-            <div class="fact-confidence" x-text="Math.round(f.confidence * 100) + '% confidence'"></div>
+            <div class="fact-confidence">
+              <span x-text="Math.round(f.confidence * 100) + '% confidence'"></span>
+              <span x-show="f.confidence < 0.3" style="color: #f44336;"> (decaying)</span>
+            </div>
           </div>
         </template>
         <template x-if="!facts.length">
@@ -265,6 +296,7 @@
           <div class="agenda-item">
             <div class="agenda-header">
               <span class="agenda-status" :class="a.status" x-text="a.status"></span>
+              <span x-show="a.domain && a.domain !== 'general'" class="domain-badge" x-text="a.domain"></span>
               <span class="agenda-priority" x-text="'P' + a.priority"></span>
             </div>
             <div class="agenda-summary" x-text="a.summary"></div>
@@ -272,6 +304,56 @@
         </template>
         <template x-if="!agendaItems.length">
           <div style="color: #666; font-size: 0.8125rem;">No agenda items</div>
+        </template>
+      </div>
+
+      <!-- Thinking tab -->
+      <div class="tab-panel" x-show="tab === 'thinking'">
+        <div class="panel-title">Work Log</div>
+        <template x-if="currentTaskId">
+          <div>
+            <div style="color: #ff9800; font-size: 0.75rem; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">
+              <div class="spinner" style="width: 10px; height: 10px; border: 2px solid #ff9800; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
+              <span x-text="currentTask"></span>
+            </div>
+            <template x-for="entry in liveWorklog" :key="entry.step + '-' + entry.timestamp">
+              <div class="worklog-entry">
+                <span class="worklog-step" x-text="'Step ' + entry.step + ': '"></span><span x-text="entry.content"></span>
+              </div>
+            </template>
+          </div>
+        </template>
+        <template x-if="!currentTaskId">
+          <div style="color: #666; font-size: 0.8125rem;">No active deep work</div>
+        </template>
+      </div>
+
+      <!-- Schedules tab -->
+      <div class="tab-panel" x-show="tab === 'schedules'">
+        <div class="panel-title">Scheduled Tasks</div>
+        <div style="margin-bottom: 1rem;">
+          <input type="text" class="sched-input" x-model="scheduleInput"
+            placeholder="e.g., Check logs every morning at 9am"
+            @keyup.enter="parseSchedule()">
+          <button class="sched-btn" @click="parseSchedule()" :disabled="scheduleParsing">
+            <span x-text="scheduleParsing ? 'Parsing...' : 'Add Schedule'"></span>
+          </button>
+        </div>
+        <template x-for="s in schedules" :key="s.id">
+          <div class="agenda-item">
+            <div class="agenda-header">
+              <span class="agenda-status" :class="s.enabled ? 'active' : 'cancelled'" x-text="s.enabled ? 'on' : 'off'"></span>
+              <span class="domain-badge" x-text="s.cron_expression"></span>
+            </div>
+            <div class="agenda-summary" x-text="s.description"></div>
+            <div style="margin-top: 0.375rem; display: flex; gap: 0.25rem;">
+              <button class="sched-action" @click="toggleSched(s.id)" x-text="s.enabled ? 'Disable' : 'Enable'"></button>
+              <button class="sched-action danger" @click="deleteSched(s.id)">Delete</button>
+            </div>
+          </div>
+        </template>
+        <template x-if="!schedules.length">
+          <div style="color: #666; font-size: 0.8125rem;">No schedules</div>
         </template>
       </div>
     </div>
@@ -325,8 +407,13 @@
         facts: [],
         personalityEntries: [],
         agendaItems: [],
-        stats: { episodic: 0, semantic: 0, tokens: 0, agenda: 0 },
+        schedules: [],
+        scheduleInput: '',
+        scheduleParsing: false,
+        liveWorklog: [],
         currentTask: null,
+        currentTaskId: null,
+        stats: { episodic: 0, semantic: 0, tokens: 0, agenda: 0 },
         ws: null,
 
         get openAgendaCount() {
@@ -376,8 +463,11 @@
           if (type === 'status') {
             if (data.state === 'working') {
               this.currentTask = data.task;
+              this.currentTaskId = data.agendaId || data.task;
+              this.liveWorklog = [];
             } else {
               this.currentTask = null;
+              this.currentTaskId = null;
             }
             this.addActivity('status', `${data.task}: ${data.state}`);
             this.fetchAgenda();
@@ -387,8 +477,14 @@
             this.addActivity('thought', typeof data === 'string' ? data : data.content || '');
           }
 
+          if (type === 'worklog') {
+            this.liveWorklog.push(data);
+            this.addActivity('worklog', `Step ${data.step}: ${(data.content || '').slice(0, 60)}`);
+          }
+
           if (type === 'snapshot') {
             if (data.agenda) this.agendaItems = data.agenda;
+            if (data.schedules) this.schedules = data.schedules;
           }
         },
 
@@ -437,35 +533,63 @@
             this.fetchFacts(),
             this.fetchPersonality(),
             this.fetchAgenda(),
+            this.fetchSchedules(),
           ]);
         },
 
         async fetchStats() {
-          try {
-            const res = await fetch('/api/stats');
-            this.stats = await res.json();
-          } catch {}
+          try { this.stats = await (await fetch('/api/stats')).json(); } catch {}
         },
 
         async fetchFacts() {
-          try {
-            const res = await fetch('/api/memory');
-            this.facts = await res.json();
-          } catch {}
+          try { this.facts = await (await fetch('/api/memory')).json(); } catch {}
         },
 
         async fetchPersonality() {
-          try {
-            const res = await fetch('/api/personality');
-            this.personalityEntries = await res.json();
-          } catch {}
+          try { this.personalityEntries = await (await fetch('/api/personality')).json(); } catch {}
         },
 
         async fetchAgenda() {
+          try { this.agendaItems = await (await fetch('/api/agenda')).json(); } catch {}
+        },
+
+        async fetchSchedules() {
+          try { this.schedules = await (await fetch('/api/schedules')).json(); } catch {}
+        },
+
+        async parseSchedule() {
+          const text = this.scheduleInput.trim();
+          if (!text || this.scheduleParsing) return;
+          this.scheduleParsing = true;
           try {
-            const res = await fetch('/api/agenda');
-            this.agendaItems = await res.json();
-          } catch {}
+            const res = await fetch('/api/schedules/parse', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text }),
+            });
+            const parsed = await res.json();
+            if (parsed.cron_expression) {
+              await fetch('/api/schedules', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(parsed),
+              });
+              this.scheduleInput = '';
+              this.fetchSchedules();
+            }
+          } catch {} finally {
+            this.scheduleParsing = false;
+          }
+        },
+
+        async toggleSched(id) {
+          await fetch(`/api/schedules/${id}/toggle`, { method: 'PATCH' });
+          this.fetchSchedules();
+        },
+
+        async deleteSched(id) {
+          await fetch(`/api/schedules/${id}`, { method: 'DELETE' });
+          this.fetchSchedules();
         },
       };
     }

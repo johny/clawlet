@@ -1,16 +1,16 @@
 services:
-  leanclaw:
+  clawlet:
     build: .
     ports:
       - "${PORT:-3000}:3000"
     volumes:
-      - leanclaw-data:/app/data
+      - clawlet-data:/app/data
       - ./config:/app/config:ro
     env_file:
       - .env
     environment:
       - NODE_ENV=production
-      - DB_PATH=/app/data/leanclaw.db
+      - DB_PATH=/app/data/clawlet.db
       - QUEUE_DIR=/app/data/queue
     restart: unless-stopped
     healthcheck:
@@ -21,5 +21,5 @@ services:
       start_period: 5s
 
 volumes:
-  leanclaw-data:
+  clawlet-data:
     driver: local

@@ -1,4 +1,4 @@
-# LeanClaw
+# Clawlet
 
 > A personal AI agent in a single Docker container. Thinks for itself. Remembers everything. Responds like a human. Fits in your head.
 
@@ -6,9 +6,9 @@
 
 ## What It Is
 
-LeanClaw is a self-hosted AI assistant that runs 24/7 inside a Docker container. You talk to it through a web dashboard or any messaging channel. It talks to any LLM through OpenRouter. Between conversations, it reflects on what it knows, updates its own personality, and manages its own memory — without being asked.
+Clawlet is a self-hosted AI assistant that runs 24/7 inside a Docker container. You talk to it through a web dashboard or any messaging channel. It talks to any LLM through OpenRouter. Between conversations, it reflects on what it knows, updates its own personality, and manages its own memory — without being asked.
 
-What makes LeanClaw different from every other bot: **it separates conversation from cognition.** When you ask it to do something, it responds instantly — "On it, let me dig into that" — then reasons, plans, and works in the background. Results arrive when they're ready. The chat stays clean. Just like talking to a competent human.
+What makes Clawlet different from every other bot: **it separates conversation from cognition.** When you ask it to do something, it responds instantly — "On it, let me dig into that" — then reasons, plans, and works in the background. Results arrive when they're ready. The chat stays clean. Just like talking to a competent human.
 
 Three commands to start:
 
@@ -26,7 +26,7 @@ Every AI assistant in the ecosystem — from 400-line bash scripts to 430,000-li
 
 Humans don't work this way. When you ask a colleague to research something, they say "sure, I'll look into it" and get back to you later. The conversation continues. The work happens in parallel.
 
-LeanClaw is the first small agent built around this insight. Its architecture is modeled on how brains actually manage cognition — not as a gimmick, but because the brain solved these exact problems millions of years ago: filter input, respond fast, think deep in the background, consolidate learning during downtime.
+Clawlet is the first small agent built around this insight. Its architecture is modeled on how brains actually manage cognition — not as a gimmick, but because the brain solved these exact problems millions of years ago: filter input, respond fast, think deep in the background, consolidate learning during downtime.
 
 ---
 
@@ -39,15 +39,16 @@ The architecture maps six brain primitives to system components. Each one earns 
                     │  IDENTITY               │
                     │  personality + rules     │
                     │  "who I am, what I do"   │
+                    │  "what I never do"       │
                     └────────────┬─────────────┘
                                  │ constrains all output
                                  ▼
  sensory input          ┌───────────────────┐
- (user message) ──────► │  ATTENTION FILTER  │
-                        │  fast path triage  │
-                        │  "does this need   │
-                        │   deep thought?"   │
-                        └───┬───────────┬────┘
+ (user message) ────────► ATTENTION FILTER  │
+                        │  fast path triage │
+                        │  route → classify │
+                        │  → respond        │
+                        └───┬───────────┬───┘
                    no       │           │  yes
                    ▼        │           ▼
               reflexive     │    ┌──────────────┐
@@ -83,6 +84,7 @@ The architecture maps six brain primitives to system components. Each one earns 
                     │                            │
                     │  episodic → semantic       │ extract durable facts
                     │  compact old episodes      │ forget raw details
+                    │  decay stale confidence    │ prune unreinforced facts
                     │  review working memory     │ reprioritize agenda
                     │  update identity           │ personality evolves
                     └───────────────────────────┘
@@ -96,6 +98,8 @@ The fast path does the same thing. Every incoming message hits a cheap, fast mod
 
 The attention filter is also where **procedural memory** (habits) operates. High-confidence facts about the user are injected into the triage prompt: "User hates small talk," "User prefers bullet points," "User is a morning person." These shape reflexive responses without requiring deep processing — the same way you instinctively grab your keys before leaving the house, without deliberating.
 
+**Domain routing.** The fast path also classifies the *domain* of the request (e.g., technical, personal, creative, scheduling). This tag flows into the deep worker's context assembly, which uses it to load only the relevant slice of semantic memory. A gardening question doesn't load deployment preferences. A code question doesn't load relationship facts. This is progressive disclosure applied to memory — load the routing tag first, then the domain-specific facts, then the task-specific data. Each layer adds only what the next step needs.
+
 ```typescript
 async function fastPath(msg: UserMessage): Promise<void> {
   const habits = await memory.getHighConfidenceFacts();  // procedural memory
@@ -108,7 +112,7 @@ async function fastPath(msg: UserMessage): Promise<void> {
     responseFormat: "json",
   });
 
-  const { reply, needsDeepWork, taskSummary, priority } = triage;
+  const { reply, needsDeepWork, taskSummary, priority, domain } = triage;
 
   // Always respond immediately
   broadcast("reply", reply);
@@ -117,7 +121,7 @@ async function fastPath(msg: UserMessage): Promise<void> {
 
   // Promote to working memory if deep work needed
   if (needsDeepWork) {
-    await agenda.add({ summary: taskSummary, priority, originMsg: msg.id });
+    await agenda.add({ summary: taskSummary, priority, domain, originMsg: msg.id });
   }
 }
 ```
@@ -136,6 +140,7 @@ CREATE TABLE agenda (
   summary TEXT NOT NULL,
   status TEXT DEFAULT 'pending',    -- pending | active | blocked | done | cancelled
   priority REAL DEFAULT 0.5,        -- 0.0 to 1.0, limbic weighting
+  domain TEXT,                      -- technical | personal | creative | scheduling | general
   parent_id TEXT,                   -- task decomposition
   origin_msg TEXT,                  -- what triggered this
   notes TEXT,                       -- bot's scratchpad for this item
@@ -149,7 +154,7 @@ When working memory overflows:
 
 ```
 User:  Can you also look into the best soil mix for succulents?
-Lean:  I'm juggling a few things right now — I've got the ARM deploy
+Claw:  I'm juggling a few things right now — I've got the ARM deploy
        research, the herb recommendations, and your weekend plans
        queued up. Want me to swap one out, or should this wait?
 ```
@@ -205,7 +210,7 @@ CREATE TABLE work_log (
 
 ### 4. Memory (three types)
 
-The brain doesn't have "a memory." It has several memory systems optimized for different retrieval patterns. LeanClaw uses three.
+The brain doesn't have "a memory." It has several memory systems optimized for different retrieval patterns. Clawlet uses three.
 
 **Episodic memory** — what happened. Timestamped events in sequence. "User asked about ARM deploys at 2:30." "I recommended basil and mint at 3:15." This is the conversation log plus context about what the bot was doing (reflections, deep work completions).
 
@@ -220,38 +225,51 @@ CREATE TABLE episodic (
 );
 ```
 
+**Append-only safety log.** In addition to the SQLite table, every episodic entry is appended to `data/episodic.jsonl` — a raw, never-compacted, never-truncated log. SQLite is for querying and context assembly; the JSONL file is the safety net. If compaction ever goes wrong, if a consolidation cycle misclassifies something important as forgettable, the raw log survives. This is cheap insurance — a few lines of code, negligible disk cost, and it eliminates the single worst failure mode of any memory system: irreversible data loss. The JSONL file is append-only by design (no overwrites, no deletes). Each line is self-contained valid JSON with the same fields as the episodic table.
+
+```jsonl
+{"id":"01J...","role":"user","content":"Can you figure out why deploy scripts fail on ARM?","channel":"dashboard","metadata":null,"timestamp":1708000000}
+{"id":"01J...","role":"assistant","content":"On it — I'll dig into that.","channel":"dashboard","metadata":null,"timestamp":1708000001}
+```
+
 **Semantic memory** — what I know. Extracted facts without temporal anchoring. "User is interested in gardening." "User's timezone is UTC+1." "User prefers concise answers." These are durable — they survive compaction.
 
 ```sql
 CREATE TABLE semantic (
   id TEXT PRIMARY KEY,
-  category TEXT,                -- preference | habit | relationship | knowledge
+  category TEXT,                -- preference | habit | relationship | knowledge | failure
   content TEXT NOT NULL,
   confidence REAL DEFAULT 0.5,  -- 0.0 to 1.0, increases with reinforcement
+  last_referenced INTEGER,      -- timestamp of last retrieval or reinforcement
   source_episode TEXT,          -- which conversation this was extracted from
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
 ```
 
+The `failure` category deserves special attention. When the bot gives bad advice, misunderstands a request pattern, or makes a wrong assumption, consolidation extracts it as a failure fact: `{ category: "failure", content: "Assumed user wanted verbose explanations — they prefer bullet points", confidence: 0.9 }`. Failures are the most valuable semantic memories because they encode pattern recognition that was earned through error. They prevent the bot from making the same mistake twice.
+
+The `last_referenced` field enables **confidence decay** (see Consolidation, step 1b). Facts that haven't been referenced or reinforced in a long time gradually lose confidence. This prevents the semantic store from accumulating stale, possibly outdated facts that pollute context indefinitely. A fact about the user's timezone is reinforced constantly (high confidence, stable). A fact about the user's interest in a specific project may decay if they haven't mentioned it in months.
+
 **Procedural memory** — habits. Not a separate store — it's semantic memory with high confidence (≥ 0.8) that gets injected into the fast path's triage prompt. "User hates small talk" (confidence 0.95) → the attention filter skips pleasantries automatically. "User prefers morning check-ins" (confidence 0.85) → the autonomy loop adjusts its timing. Procedural memory is semantic memory that has been reinforced enough to become automatic.
 
-**Context building** — when the deep path needs full context, it assembles:
-1. Identity (personality + rules)
-2. Relevant semantic facts (retrieved by category/relevance)
-3. Recent episodic history (last N turns, or since last compaction)
-4. Current agenda state (what am I working on)
-5. The specific task or prompt
+**Context building** — when the deep path needs full context, it assembles based on the task's domain tag. This is progressive disclosure: route first, then load domain-specific facts, then task-specific data. The model never sees the full semantic store — only the slice relevant to the current task.
 
 ```typescript
 async function buildDeepContext(task: AgendaItem): Promise<Message[]> {
-  const semanticFacts = await memory.getRelevantFacts(task.summary);
+  // Domain-filtered retrieval: only load facts relevant to this task
+  const semanticFacts = await memory.getRelevantFacts(task.summary, task.domain);
   const recentEpisodes = await memory.getRecentEpisodic(20);
   const agendaState = await agenda.getOpen();
 
+  // Schema hint: tell the LLM what structure to expect
+  const memoryPreamble =
+    `[Semantic memory format: each fact has a category (preference|habit|relationship|knowledge|failure), ` +
+    `content string, and confidence score 0.0-1.0. Facts above 0.8 are well-established.]`;
+
   return [
     { role: "system", content: buildIdentityPrompt(identity) },
-    { role: "system", content: `What I know about the user:\n${formatFacts(semanticFacts)}` },
+    { role: "system", content: `${memoryPreamble}\n\nWhat I know about the user:\n${formatFacts(semanticFacts)}` },
     { role: "system", content: `My current agenda:\n${formatAgenda(agendaState)}` },
     ...recentEpisodes,
     { role: "user", content: `Task: ${task.summary}\n${task.notes ?? ""}` },
@@ -263,25 +281,41 @@ async function buildDeepContext(task: AgendaItem): Promise<Message[]> {
 
 During sleep, the brain replays episodic memories and selectively transfers important patterns into semantic storage. Unimportant details decay. This is how you go from "I remember the exact conversation" to "I know that person likes jazz" — the episode fades, the fact endures.
 
-The autonomy loop is the sleep cycle. It runs every N minutes during active hours, performing four operations:
+The autonomy loop is the sleep cycle. It runs every N minutes during active hours, performing five operations:
 
 ```typescript
-async function consolidate(bot: LeanClaw) {
-  // 1. EXTRACT: episodic → semantic
-  //    Review recent conversations. What durable facts can be extracted?
-  //    What should be remembered? What can be forgotten?
+async function consolidate(bot: Clawlet) {
+  // 1a. EXTRACT: episodic → semantic
+  //     Review recent conversations. What durable facts can be extracted?
+  //     What should be remembered? What can be forgotten?
+  //     Explicitly look for: failures, corrections, misunderstandings.
   const extraction = await llm.deep({
     system: `Review recent conversations. Extract durable facts about the user
-             into categories: preference, habit, relationship, knowledge.
+             into categories: preference, habit, relationship, knowledge, failure.
              For each fact, state your confidence (0.0-1.0).
+             Pay special attention to:
+             - Corrections: where the user corrected you or was unsatisfied
+             - Patterns: repeated requests, recurring topics, emerging interests
+             - Failures: where you gave wrong advice or made bad assumptions
              Also note if any existing facts should have their confidence adjusted.`,
     context: await memory.getUnconsolidatedEpisodes(),
   });
   await memory.applySemanticsUpdate(extraction);
 
+  // 1b. DECAY: reduce confidence on stale, unreinforced facts
+  //     Facts not referenced or reinforced in N consolidation cycles lose confidence.
+  //     This prevents the semantic store from accumulating outdated noise.
+  //     Facts that decay below 0.2 are archived (kept in DB but excluded from context).
+  await memory.decayStaleConfidence({
+    threshold: CONSOLIDATION_CYCLES_BEFORE_DECAY,  // default: 20 cycles (~5 hours)
+    decayRate: 0.1,                                 // subtract 0.1 per decay pass
+    archiveBelow: 0.2,                              // stop loading into context
+  });
+
   // 2. COMPACT: decay old episodes
   //    Summarize and discard raw conversation history beyond the token window.
   //    The summaries become episodic entries with type "compaction".
+  //    Note: raw episodes are always preserved in data/episodic.jsonl regardless.
   if (await memory.episodicTokenCount() > TOKEN_WINDOW * 0.8) {
     const summary = await llm.deep({
       system: "Summarize these older conversations into a concise narrative. " +
@@ -310,6 +344,7 @@ async function consolidate(bot: LeanClaw) {
   const reflection = await llm.deep({
     system: `Reflect on your recent interactions and current state.
              Has anything changed about your personality or approach?
+             Should any 'never' constraints be added or removed?
              Is there anything you should proactively tell your user?`,
     context: await memory.getRecentEpisodic(10),
   });
@@ -326,7 +361,7 @@ async function consolidate(bot: LeanClaw) {
 }
 ```
 
-The four consolidation operations — extract, compact, review agenda, reflect — are ordered by importance. If the token budget is tight, the system can skip reflection (step 4) but should always extract and compact (steps 1-2). Memory hygiene is more important than personality evolution.
+The five consolidation operations — extract, decay, compact, review agenda, reflect — are ordered by importance. If the token budget is tight, the system can skip reflection (step 4) but should always extract, decay, and compact (steps 1-2). Memory hygiene is more important than personality evolution.
 
 ### 6. Identity
 
@@ -334,11 +369,18 @@ A YAML seed file that the agent evolves through consolidation. Not the Freudian 
 
 ```yaml
 # personality.yaml
-name: "Lean"
+name: "Claw"
 tone: "direct, warm, occasionally dry"
 values: ["honesty", "brevity", "respecting boundaries"]
+never:
+  - "corporate jargon or marketing speak"
+  - "unsolicited life advice"
+  - "apologizing when not at fault"
+  - "emoji in serious context"
 quirks: []
 ```
+
+The `never` list is as important as `tone` and `values`. Negative constraints are easier for LLMs to follow than positive aspirations — "never use corporate jargon" produces more consistent output than "be casual." The never list is injected into both fast and deep system prompts alongside the positive personality traits. During consolidation (step 4), the bot can propose additions to the never list based on patterns it notices: if the user repeatedly corrects a behavior, the bot learns to never do it.
 
 ```sql
 CREATE TABLE personality (
@@ -373,11 +415,11 @@ const router = new OpenAI({
 
 // FAST: triage, acknowledgments, coherence checks, habit-driven responses
 // Optimized for latency. Cheap. Good enough for classification + short replies.
-const FAST_MODEL = process.env.LEANCLAW_FAST_MODEL ?? "meta-llama/llama-3.1-8b-instruct";
+const FAST_MODEL = process.env.CLAWLET_FAST_MODEL ?? "meta-llama/llama-3.1-8b-instruct";
 
 // DEEP: reasoning, research, analysis, creative work, consolidation
 // Optimized for quality. Unbounded time.
-const DEEP_MODEL = process.env.LEANCLAW_MODEL ?? "anthropic/claude-sonnet-4";
+const DEEP_MODEL = process.env.CLAWLET_MODEL ?? "anthropic/claude-sonnet-4";
 ```
 
 Swap models by changing env vars. Point at a local vLLM server for zero API cost. Run the fast model locally on a tiny LLM for sub-100ms triage, deep model on cloud. Or both local. The architecture doesn't care.
@@ -386,7 +428,7 @@ Swap models by changing env vars. Point at a local vLLM server for zero API cost
 
 ## Message Queue
 
-TinyClaw's file-based queue. Messages are JSON files moved atomically between directories.
+File-based queue. Messages are JSON files moved atomically between directories.
 
 ```
 data/queue/
@@ -430,13 +472,14 @@ User:  Hey, what's up?
 ```
 User:  Can you figure out why deploy scripts fail on ARM?
        │
-       ├──► attention filter → needs deep work
+       ├──► attention filter → needs deep work, domain: technical
        ├──► immediate reply: "On it — I'll dig into that."
-       ├──► agenda.add("Research ARM deploy failures", priority: 0.7)
+       ├──► agenda.add("Research ARM deploy failures", priority: 0.7, domain: "technical")
        │
        │    [conversation continues, user keeps chatting]
        │
        └──► deep worker picks up task
+            ├──► context loads: identity + technical facts only + recent episodes
             ├──► full reasoning with context → work_log
             ├──► coherence check: still relevant?
             └──► result surfaces: "Re: ARM deploys — here's what I found..."
@@ -462,7 +505,9 @@ User:  Can you also look into soil mixes for succulents?
        ├──► extract: "User has asked about gardening 3 times this week"
        │    → semantic: { category: "interest", content: "gardening",
        │                  confidence: 0.85 }
-       ├──► compact: summarize yesterday's conversation, discard raw
+       ├──► decay: "User's interest in Kubernetes" (0.6 → 0.5, not mentioned in weeks)
+       ├──► compact: summarize yesterday's conversation, discard raw from SQLite
+       │    (raw preserved in episodic.jsonl)
        ├──► review agenda: herbs research done but not delivered
        └──► surface: "I finished the herb research from earlier —
             want me to share what I found?"
@@ -476,7 +521,7 @@ One HTML file. Express serves it. WebSocket pushes live updates.
 
 ```
 ┌──────────────────────────────────────────────────────┐
-│  🦞 LeanClaw                              ● Online  │
+│  🦞 Clawlet                                ● Online  │
 ├──────────────────────────────────────────────────────┤
 │  Status: Working on "ARM deploy issue"...            │
 │  Last thought: "User seems increasingly interested   │
@@ -486,15 +531,15 @@ One HTML file. Express serves it. WebSocket pushes live updates.
 │  🔵 ARM deploy issue             active (3 min)      │
 │  ⚪ Herb recommendations         pending              │
 │  ✅ Vet reminder                  done                │
-│  ▁▁ 2 of 5 slots free                               │
+│  ■■ 2 of 5 slots free                               │
 │                                                      │
 │  ─── Activity ───                                    │
-│  14:32  🧠 Consolidation (extracted 2 facts)         │
+│  14:32  🧠 Consolidation (extracted 2 facts, decayed 1)│
 │  14:30  🔧 Deep: ARM deploy research                 │
 │  14:28  ⚡ Fast: acknowledged ARM question            │
 │  14:15  💬 Chat (3 turns)                            │
 ├──────────────────────────────────────────────────────┤
-│  ┌──────────────────────────────────────────── Send ┐│
+│  ┌────────────────────────────────────────────── Send ┐│
 │  │ Type a message...                                ││
 │  └──────────────────────────────────────────────────┘│
 │  [Identity] [Memory] [Working Memory] [Thinking]     │
@@ -502,9 +547,9 @@ One HTML file. Express serves it. WebSocket pushes live updates.
 ```
 
 Tabs:
-- **Identity** — personality state + evolution history
-- **Memory** — semantic facts + episodic log
-- **Working Memory** — agenda with status, priority, capacity
+- **Identity** — personality state (including `never` list) + evolution history
+- **Memory** — semantic facts (with confidence + last referenced) + episodic log
+- **Working Memory** — agenda with status, priority, domain, capacity
 - **Thinking** — work_log traces (the bot's scratchpad, never in chat)
 
 ---
@@ -519,6 +564,9 @@ max_daily_tokens: 50000
 working_memory_cap: 5              # max concurrent agenda items
 deep_work_timeout_minutes: 10
 personality_lock: false
+confidence_decay_cycles: 20        # consolidation cycles before decay kicks in
+confidence_decay_rate: 0.1         # per decay pass
+confidence_archive_below: 0.2      # stop loading facts below this
 forbidden_topics: []
 ```
 
@@ -529,7 +577,7 @@ Token budget enforced across both model tiers. Working memory cap enforced at th
 ## File Structure
 
 ```
-leanclaw/
+clawlet/
 ├── Dockerfile
 ├── docker-compose.yaml
 ├── .env.example
@@ -537,8 +585,8 @@ leanclaw/
 ├── tsconfig.json
 ├── src/
 │   ├── agent.ts           # fast path + deep worker + consolidation  (~500 lines)
-│   ├── memory.ts          # SQLite: episodic, semantic, compaction   (~200 lines)
-│   ├── agenda.ts          # working memory: CRUD, cap, priority      (~100 lines)
+│   ├── memory.ts          # SQLite + JSONL: episodic, semantic, compaction (~250 lines)
+│   ├── agenda.ts          # working memory: CRUD, cap, priority, domain  (~120 lines)
 │   ├── queue.ts           # file-based message queue                 (~80 lines)
 │   ├── server.ts          # Express + WebSocket + dashboard          (~120 lines)
 │   ├── llm.ts             # OpenRouter client, dual-tier             (~60 lines)
@@ -549,14 +597,15 @@ leanclaw/
 ├── dashboard/
 │   └── index.html         # single-file UI
 └── data/                  # Docker volume
-    ├── leanclaw.db        # SQLite (all tables)
+    ├── clawlet.db         # SQLite (all tables)
+    ├── episodic.jsonl     # append-only safety log (never compacted)
     └── queue/
         ├── incoming/
         ├── processing/
         └── outgoing/
 ```
 
-**~1,120 lines of TypeScript. 1 HTML file. 1 Dockerfile.**
+**~1,190 lines of TypeScript. 1 HTML file. 1 Dockerfile.**
 
 ---
 
@@ -569,7 +618,7 @@ docker compose up
   Load personality.yaml + rules.yaml
        │
        ▼
-  Open/create SQLite (6 tables) + queue dirs
+  Open/create SQLite (6 tables) + queue dirs + episodic.jsonl
        │
        ▼
   Start Express (dashboard + WebSocket)
@@ -581,8 +630,9 @@ docker compose up
        │                     │                       │
        ▼                     │                  ┌────┴────┐
   fastPath()                 │               extract  compact
-  ├── reflexive reply        │               review   reflect
-  └── agenda.add() ──────►   │                  └────┬────┘
+  ├── classify domain        │               decay    review
+  ├── reflexive reply        │               reflect
+  └── agenda.add() ────────►  │                  └────┬────┘
                              ▼                       │
                          llm.deep()  ◄───────────────┘
                              │
@@ -590,7 +640,7 @@ docker compose up
                   coherenceCheck() → deliver or discard
                              │
                              ▼
-                  Persist + broadcast via WebSocket
+                  Persist (SQLite + JSONL) + broadcast via WebSocket
 ```
 
 Three concurrent loops, one Node.js process. All deep cognition flows through `llm.deep()`. The fast path is the only separate code path — intentionally minimal.
@@ -613,21 +663,21 @@ CMD ["node", "dist/server.js"]
 
 ```yaml
 services:
-  leanclaw:
+  clawlet:
     build: .
     ports: ["3000:3000"]
-    volumes: [leanclaw-data:/app/data]
+    volumes: [clawlet-data:/app/data]
     env_file: .env
     restart: unless-stopped
 volumes:
-  leanclaw-data:
+  clawlet-data:
 ```
 
 ```dotenv
 # .env.example
 OPENROUTER_API_KEY=sk-or-...
-LEANCLAW_MODEL=anthropic/claude-sonnet-4
-LEANCLAW_FAST_MODEL=meta-llama/llama-3.1-8b-instruct
+CLAWLET_MODEL=anthropic/claude-sonnet-4
+CLAWLET_FAST_MODEL=meta-llama/llama-3.1-8b-instruct
 # OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 # DASHBOARD_PASSWORD=
 ```
@@ -655,23 +705,26 @@ LEANCLAW_FAST_MODEL=meta-llama/llama-3.1-8b-instruct
 - **Deep work timeout** prevents runaway costs from a single task.
 - **Work log isolation** — reasoning traces never leak into the conversation stream.
 - **Data sovereignty** — everything in your Docker volume.
+- **Append-only episodic log** — raw conversation history can never be lost through compaction errors.
 
 ---
 
 ## Complexity Budget
 
-Hard limits. If a feature breaks these, it goes in a fork.
+Guidance, not hard limits. These keep the project honest. If a feature pushes past them, justify it — but treat sustained overruns as a design smell, not a target.
 
-| Metric | Limit |
-|--------|-------|
-| Source files | ≤ 9 |
-| Lines of TypeScript | ≤ 1,200 |
+| Metric | Guidance |
+|--------|----------|
+| Source files | ~9 |
+| Lines of TypeScript | ~1,200–1,500 |
 | npm dependencies | ≤ 10 |
-| Config files | 2 (.env + rules.yaml) |
+| Config files | 2 (rules.yaml + personality.yaml) |
 | SQLite tables | 6 |
 | Read entire codebase | < 20 min |
 | Time to running bot | < 5 min |
 | Dockerfiles | 1 |
+
+The point is legibility. If you can't read the whole thing in an afternoon, it's too big.
 
 ---
 
@@ -682,22 +735,22 @@ Hard limits. If a feature breaks these, it goes in a fork.
 | 1. Skeleton | Express, WebSocket, dashboard shell, `.env` loading | ~2 |
 | 2. Queue | File-based queue, processor loop | ~2 |
 | 3. LLM | OpenRouter dual-tier client (fast + deep) | ~2 |
-| 4. Fast Path | Triage prompt, intent classification, heuristic short-circuits, immediate response | ~3 |
-| 5. Memory | Episodic + semantic tables, context builder | ~3 |
-| 6. Working Memory | Agenda table, capacity cap, priority management | ~2 |
+| 4. Fast Path | Triage prompt, intent classification, domain routing, heuristic short-circuits, immediate response | ~3 |
+| 5. Memory | Episodic + semantic tables, JSONL safety log, context builder with domain filtering | ~4 |
+| 6. Working Memory | Agenda table, capacity cap, priority management, domain tag | ~2 |
 | 7. Deep Path | Deep worker loop, work_log, coherence check, async delivery | ~3 |
-| 8. Consolidation | Episodic→semantic extraction, compaction, agenda review, reflection | ~3 |
-| 9. Identity | YAML seed, self-update during consolidation, dashboard tab | ~1 |
+| 8. Consolidation | Episodic→semantic extraction (incl. failures), confidence decay, compaction, agenda review, reflection | ~4 |
+| 9. Identity | YAML seed with `never` list, self-update during consolidation, dashboard tab | ~1 |
 | 10. Docker | Dockerfile, compose, volumes, health check | ~1 |
 | 11. Polish | Dashboard UI, activity feed, error handling, rate limiting | ~3 |
 
-**~25 hours to v1.**
+**~27 hours to v1.**
 
 ---
 
 ## Lineage
 
-LeanClaw synthesizes ideas from across the self-hosted AI assistant ecosystem. Key debts:
+Clawlet synthesizes ideas from across the self-hosted AI assistant ecosystem. Key debts:
 
 - **TinyClaw** (241★, ~400 LOC): file-based message queue, heartbeat concept → our consolidation loop
 - **NanoClaw** (6.9k★, ~1.5k LOC): SQLite for state, container isolation, "readable in one sitting" philosophy
@@ -705,9 +758,10 @@ LeanClaw synthesizes ideas from across the self-hosted AI assistant ecosystem. K
 - **PicoClaw** (1.3k★, ~2k LOC): multi-provider via OpenRouter, zero local footprint
 - **memU** (6.9k★): structured memory philosophy, proactive intelligence
 - **Mini-Claw** (33★, ~1k LOC): JSONL logging, rate limiting
+- **Personal Brain OS** (Koylan): progressive disclosure for context loading, append-only JSONL as safety net, negative identity constraints, domain-scoped memory retrieval
 
-What's new to LeanClaw: dual-loop conversation/cognition split, agenda as working memory, episodic→semantic consolidation pipeline, procedural habits in the fast path, capacity-constrained working memory. These ideas come from neuroscience, not from the ecosystem — because the ecosystem hasn't solved the single-loop problem yet.
+What's new to Clawlet: dual-loop conversation/cognition split, agenda as working memory, episodic→semantic consolidation pipeline, procedural habits in the fast path, capacity-constrained working memory, confidence decay on stale facts, domain-routed context assembly, negative personality constraints, append-only safety logging. These ideas come from neuroscience and context engineering — because the ecosystem hasn't solved the single-loop problem yet.
 
 ---
 
-*LeanClaw is small on purpose. The best agent is the one you actually understand — and the one that doesn't make you wait.*
+*Clawlet is small on purpose. The best agent is the one you actually understand — and the one that doesn't make you wait.*

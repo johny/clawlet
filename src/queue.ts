@@ -5,13 +5,16 @@ import { join } from 'path';
 import { ulid } from 'ulid';
 import type { QueueMessage } from './types.js';
 
-const QUEUE_DIR = process.env.QUEUE_DIR || './data/queue';
+function queueDir(): string {
+  return process.env.QUEUE_DIR || './data/queue';
+}
 
 function paths() {
+  const d = queueDir();
   return {
-    in: join(QUEUE_DIR, 'incoming'),
-    proc: join(QUEUE_DIR, 'processing'),
-    out: join(QUEUE_DIR, 'outgoing'),
+    in: join(d, 'incoming'),
+    proc: join(d, 'processing'),
+    out: join(d, 'outgoing'),
   };
 }
 

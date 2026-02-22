@@ -6,11 +6,13 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 
+import { complete } from './llm.js';
 import { processFastPath, startDeepWorker, startConsolidationLoop } from './agent.js';
 import { dequeue, completeQueueItem, initQueue, enqueue } from './queue.js';
 import { getStats, getAllSemanticFacts, getPersonality } from './memory.js';
 import { getAllAgendaItems, getWorkLog } from './agenda.js';
-import type { ReplyEvent, StatusEvent } from './types.js';
+import { getAllSchedules, createSchedule, updateSchedule, deleteSchedule, toggleSchedule, getSchedule } from './schedule.js';
+import type { ReplyEvent, StatusEvent, WorklogEvent, Domain } from './types.js';
 
 const app = express();
 const server = createServer(app);
@@ -22,21 +24,11 @@ function broadcast(type: string, data: unknown): void {
   clients.forEach((c) => { if (c.readyState === WebSocket.OPEN) c.send(msg); });
 }
 
-function onReply(event: ReplyEvent): void {
-  broadcast('reply', event);
-}
-
-function onStatus(event: StatusEvent): void {
-  broadcast('status', event);
-}
-
-function onThought(t: string): void {
-  broadcast('thought', t);
-}
-
-function onMessage(event: ReplyEvent): void {
-  broadcast('reply', event);
-}
+function onReply(event: ReplyEvent): void { broadcast('reply', event); }
+function onStatus(event: StatusEvent): void { broadcast('status', event); }
+function onThought(t: string): void { broadcast('thought', t); }
+function onMessage(event: ReplyEvent): void { broadcast('reply', event); }
+function onWorklog(event: WorklogEvent): void { broadcast('worklog', event); }
 
 export async function startServer(port: number): Promise<void> {
   await initQueue();
@@ -60,48 +52,80 @@ export async function startServer(port: number): Promise<void> {
   });
 
   // Stats
-  app.get('/api/stats', (_req, res) => {
-    res.json(getStats());
-  });
+  app.get('/api/stats', (_req, res) => { res.json(getStats()); });
 
   // Memory (semantic facts)
-  app.get('/api/memory', (_req, res) => {
-    res.json(getAllSemanticFacts());
-  });
+  app.get('/api/memory', (_req, res) => { res.json(getAllSemanticFacts()); });
 
   // Personality
-  app.get('/api/personality', (_req, res) => {
-    res.json(getPersonality());
-  });
+  app.get('/api/personality', (_req, res) => { res.json(getPersonality()); });
 
   // Agenda
-  app.get('/api/agenda', (_req, res) => {
-    res.json(getAllAgendaItems());
-  });
+  app.get('/api/agenda', (_req, res) => { res.json(getAllAgendaItems()); });
 
   // Work log for a specific agenda item
-  app.get('/api/worklog/:id', (req, res) => {
-    res.json(getWorkLog(req.params.id));
+  app.get('/api/worklog/:id', (req, res) => { res.json(getWorkLog(req.params.id)); });
+
+  // --- Schedules API ---
+
+  app.get('/api/schedules', (_req, res) => { res.json(getAllSchedules()); });
+
+  app.post('/api/schedules', (req, res) => {
+    try {
+      const { description, cron_expression, domain, priority } = req.body as {
+        description: string; cron_expression: string; domain?: string; priority?: number;
+      };
+      const schedule = createSchedule(description, cron_expression, (domain as Domain) || 'general', priority);
+      res.json(schedule);
+    } catch (e) {
+      res.status(400).json({ error: String(e) });
+    }
+  });
+
+  app.put('/api/schedules/:id', (req, res) => {
+    try {
+      updateSchedule(req.params.id, req.body as Record<string, unknown>);
+      res.json(getSchedule(req.params.id));
+    } catch (e) {
+      res.status(400).json({ error: String(e) });
+    }
+  });
+
+  app.delete('/api/schedules/:id', (req, res) => {
+    deleteSchedule(req.params.id);
+    res.json({ ok: true });
+  });
+
+  app.patch('/api/schedules/:id/toggle', (req, res) => {
+    res.json(toggleSchedule(req.params.id));
+  });
+
+  app.post('/api/schedules/parse', async (req, res) => {
+    try {
+      const { text } = req.body as { text: string };
+      const result = await complete('fast', [
+        { role: 'system', content: 'Parse this natural language schedule into structured data. Respond with JSON only:\n{"description": "what to do", "cron_expression": "* * * * *", "domain": "general", "priority": 3}\nUse standard 5-field cron syntax. If you cannot parse a valid schedule, set cron_expression to null.' },
+        { role: 'user', content: text },
+      ], undefined, { responseFormat: 'json', maxTokens: 200 });
+      res.json(JSON.parse(result.content));
+    } catch (e) {
+      res.status(400).json({ error: String(e) });
+    }
   });
 
   // WebSocket
   wss.on('connection', (ws) => {
     clients.add(ws);
-    // Send snapshot on connect
-    ws.send(JSON.stringify({ type: 'snapshot', data: { agenda: getAllAgendaItems() }, time: Date.now() }));
+    ws.send(JSON.stringify({ type: 'snapshot', data: { agenda: getAllAgendaItems(), schedules: getAllSchedules() }, time: Date.now() }));
     ws.on('close', () => clients.delete(ws));
   });
 
-  // Start queue processor loop
+  // Start loops
   void startQueueProcessorLoop();
-
-  // Start deep worker
-  void startDeepWorker(onReply, onStatus);
-
-  // Start consolidation loop
+  void startDeepWorker(onReply, onStatus, onWorklog);
   void startConsolidationLoop(onThought, onMessage);
 
-  server.listen(port, () => console.log(`LeanClaw on http://localhost:${port}`));
+  server.listen(port, () => console.log(`Clawlet on http://localhost:${port}`));
 }
 
 async function startQueueProcessorLoop(): Promise<void> {

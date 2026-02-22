@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-LeanClaw is a self-hosted AI assistant (~1,100 LOC TypeScript) that runs in Docker. It features a dual-loop cognitive architecture: a fast triage path for instant replies, a deep worker for async task processing with tools, and a consolidation cycle for memory management and reflection. Uses OpenRouter (via the OpenAI SDK) with dual-tier LLM calls (fast + deep models). Persistent SQLite memory with episodic, semantic, and personality tables. File-based message queue. Alpine.js dashboard.
+Clawlet is a self-hosted AI assistant (~1,600 LOC TypeScript) that runs in Docker. It features a dual-loop cognitive architecture: a fast triage path for instant replies (with heuristic short-circuits for greetings/cancellations), a deep worker for async task processing with tools, and a consolidation cycle for memory management, confidence decay, and reflection. Uses OpenRouter (via the OpenAI SDK) with dual-tier LLM calls (fast + deep models). Persistent SQLite memory with episodic, semantic, personality, and schedules tables. JSONL append-only safety log with monthly rotation. Domain-routed context assembly (technical, personal, creative, scheduling, general). File-based message queue. Alpine.js dashboard with live worklog streaming.
 
-**Complexity budget is law**: ≤1,200 LOC, ≤9 source files, ≤10 npm dependencies. Fork instead of bloat.
+**Complexity budget is guidance**: ~1,200–1,500 LOC, ≤10 source files, ≤10 npm dependencies. Fork instead of bloat.
 
 ## Commands
 
@@ -36,17 +36,18 @@ Three independent loops process work concurrently:
 
 ### Source files
 
-- **agent.ts** — Core dual-loop logic: `processFastPath()` (LLM triage → immediate reply + agenda promotion), `startDeepWorker()` (tool-calling loop with coherence check), `startConsolidationLoop()` (4-step: extract facts, compact episodes, review agenda, reflect). Also loads personality/rules YAML.
-- **memory.ts** — SQLite store with 6 tables: episodic, semantic, personality, agenda, work_log, meta. Exports `initDb()` and `getDb()` singleton.
-- **agenda.ts** — Working memory CRUD with capacity cap (default 5). Auto-evicts lowest-priority items on overflow.
+- **agent.ts** — Core dual-loop logic: `processFastPath()` (heuristic short-circuits + LLM triage → immediate reply + agenda promotion with domain), `startDeepWorker()` (tool-calling loop with coherence check, worklog broadcasting), `startConsolidationLoop()` (schedule checking, extract facts, confidence decay, compact episodes, review agenda, reflect with never-list evolution). Also loads personality/rules YAML and personality `never` list.
+- **memory.ts** — SQLite store with 7 tables: episodic, semantic, personality, agenda, work_log, meta, schedules. JSONL append-only safety log (`data/episodic-YYYY-MM.jsonl`). Domain-filtered fact retrieval via `getRelevantFacts()`. Confidence decay via `decayStaleConfidence()`. Exports `initDb()` and `getDb()` singleton.
+- **schedule.ts** — Cron-based scheduled tasks. CRUD operations, due-check, cron parsing via `cron-parser`. Schedules fire through agenda at consolidation time.
+- **agenda.ts** — Working memory CRUD with capacity cap (default 5). Auto-evicts lowest-priority items on overflow. Domain tagging.
 - **queue.ts** — File-based JSON queue (`data/queue/{incoming,processing,outgoing}/`), atomic file moves, ULID IDs
-- **server.ts** — Express HTTP + WebSocket server. Routes: `/api/chat` (POST, non-blocking), `/api/stats`, `/api/memory`, `/api/personality`, `/api/agenda`, `/api/worklog/:id`. WS events: reply, status, thought, snapshot.
+- **server.ts** — Express HTTP + WebSocket server. Routes: `/api/chat`, `/api/stats`, `/api/memory`, `/api/personality`, `/api/agenda`, `/api/worklog/:id`, `/api/schedules` (CRUD + toggle + parse). WS events: reply, status, thought, snapshot, worklog.
 - **llm.ts** — Dual-tier OpenRouter client. `complete(tier, messages, tools?, options?)` — fast model (llama-3.1-8b) for triage, deep model (claude-sonnet-4) for reasoning.
 - **tools.ts** — 7 tools: read_file, write_file, list_directory, execute_bash, search_files, web_fetch, grep_search. Only used by deep worker.
-- **types.ts** — All shared types/interfaces
-- **index.ts** — Entry point: mkdir, initDb, initAgent, startServer
+- **types.ts** — All shared types/interfaces including Domain, Schedule, WorklogEvent
+- **index.ts** — Entry point: mkdir, initDb, initSchedules, initAgent, startServer
 
-Config: `config/rules.yaml` (active hours, think interval, token budget, working memory cap, deep work timeout), `config/personality.yaml`. All rules.yaml fields overridable by env vars. Environment via `.env` only.
+Config: `config/rules.yaml` (active hours, think interval, token budget, working memory cap, deep work timeout, confidence decay params), `config/personality.yaml` (name, traits, never list). All rules.yaml fields overridable by env vars. Environment via `.env` only.
 
 ## Code Style
 

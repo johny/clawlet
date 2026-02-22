@@ -1,6 +1,7 @@
 // src/types.ts - Shared interfaces for dual-loop cognitive architecture
 
 export type LLMTier = 'fast' | 'deep';
+export type Domain = 'technical' | 'personal' | 'creative' | 'scheduling' | 'general';
 
 export interface CompletionOptions {
   temperature?: number;
@@ -18,6 +19,7 @@ export interface TriageResult {
   needsDeepWork: boolean;
   taskSummary: string;
   priority: number;
+  domain: Domain;
 }
 
 export interface EpisodicMessage {
@@ -34,6 +36,7 @@ export interface SemanticFact {
   category: string;
   content: string;
   confidence: number;
+  last_referenced?: number;
   source_episode?: string;
   created_at: number;
   updated_at: number;
@@ -51,6 +54,7 @@ export interface AgendaItem {
   summary: string;
   status: string;
   priority: number;
+  domain?: Domain;
   parent_id?: string;
   origin_msg?: string;
   notes?: string;
@@ -78,6 +82,14 @@ export interface ReplyEvent {
 export interface StatusEvent {
   task: string;
   state: 'working' | 'done' | 'cancelled';
+  agendaId?: string;
+}
+
+export interface WorklogEvent {
+  agendaId: string;
+  step: number;
+  content: string;
+  timestamp: number;
 }
 
 export interface Personality {
@@ -86,6 +98,7 @@ export interface Personality {
   interests: string[];
   values: string[];
   quirks: string[];
+  never: string[];
 }
 
 export interface Rules {
@@ -96,6 +109,9 @@ export interface Rules {
   personalityLock: boolean;
   workingMemoryCap: number;
   deepWorkTimeoutMinutes: number;
+  confidenceDecayCycles: number;
+  confidenceDecayRate: number;
+  confidenceArchiveBelow: number;
 }
 
 export interface AgentContext {
@@ -110,6 +126,18 @@ export interface QueueMessage {
   content: string;
   timestamp: number;
   replyTo?: string;
+}
+
+export interface Schedule {
+  id: string;
+  description: string;
+  cron_expression: string;
+  domain: Domain;
+  priority: number;
+  enabled: number;
+  next_run: number;
+  last_run: number | null;
+  created_at: number;
 }
 
 export interface Tool {

@@ -1,4 +1,4 @@
-# LeanClaw Dockerfile
+# Clawlet Dockerfile
 # Multi-stage build for minimal image size
 
 FROM node:22-slim AS builder

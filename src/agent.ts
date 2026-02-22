@@ -8,13 +8,14 @@ import { TOOLS, executeTool } from './tools.js';
 import {
   appendEpisodic, getRecentEpisodic, getUnconsolidatedEpisodic, getOldestEpisodic,
   episodicTokenCount, markEpisodicConsolidated, deleteEpisodicBatch,
-  upsertSemantic, getHighConfidenceFacts, getAllSemanticFacts,
+  upsertSemantic, getHighConfidenceFacts, getAllSemanticFacts, getRelevantFacts, decayStaleConfidence,
   upsertPersonalityKey, getPersonalityAsObject,
   addTokens, getTokenUsage,
 } from './memory.js';
 import { addAgendaItem, getNextPendingItem, getOpenItems, updateAgendaItem, appendWorkLog } from './agenda.js';
+import { getDueSchedules, markScheduleRun } from './schedule.js';
 import type {
-  AgentContext, Personality, Rules, TriageResult, ReplyEvent, StatusEvent,
+  AgentContext, Domain, Personality, Rules, TriageResult, ReplyEvent, StatusEvent, WorklogEvent,
   ChatCompletionMessageParam,
 } from './types.js';
 
@@ -35,6 +36,7 @@ export async function initAgent(): Promise<void> {
     upsertPersonalityKey('interests', personality.interests.join(', '), 'seed from yaml');
     upsertPersonalityKey('values', personality.values.join(', '), 'seed from yaml');
     if (personality.quirks.length) upsertPersonalityKey('quirks', personality.quirks.join(', '), 'seed from yaml');
+    if (personality.never.length) upsertPersonalityKey('never', JSON.stringify(personality.never), 'seed from yaml');
   }
 }
 
@@ -54,6 +56,14 @@ export async function processFastPath(
 
   // Save user message to episodic
   appendEpisodic('user', content, channel);
+
+  // Heuristic short-circuits (skip LLM for known patterns)
+  const shortCircuit = tryShortCircuit(content);
+  if (shortCircuit) {
+    onReply({ content: shortCircuit.reply, channel });
+    appendEpisodic('assistant', shortCircuit.reply, channel);
+    return;
+  }
 
   // Build fast context
   const msgs = buildFastContext(content);
@@ -85,7 +95,7 @@ export async function processFastPath(
 
   // Promote to agenda if deep work needed
   if (triage.needsDeepWork && triage.taskSummary) {
-    const { evicted, evictedAction } = addAgendaItem(triage.taskSummary, triage.priority, msgId, ctx.rules.workingMemoryCap);
+    const { evicted, evictedAction } = addAgendaItem(triage.taskSummary, triage.priority, msgId, ctx.rules.workingMemoryCap, triage.domain);
     if (evicted) {
       onReply({
         content: `[Agenda full — ${evictedAction} "${evicted.summary}" to make room]`,
@@ -100,7 +110,8 @@ export async function processFastPath(
 
 export async function startDeepWorker(
   onReply: (event: ReplyEvent) => void,
-  onStatus: (event: StatusEvent) => void
+  onStatus: (event: StatusEvent) => void,
+  onWorklog: (event: WorklogEvent) => void,
 ): Promise<void> {
   while (true) {
     await sleep(1000);
@@ -110,19 +121,19 @@ export async function startDeepWorker(
     if (!item) continue;
 
     updateAgendaItem(item.id, { status: 'active' });
-    onStatus({ task: item.summary, state: 'working' });
+    onStatus({ task: item.summary, state: 'working', agendaId: item.id });
     appendWorkLog(item.id, `Started: ${item.summary}`);
 
     try {
       const result = await Promise.race([
-        runDeepWork(item.id, item.summary, item.notes),
+        runDeepWork(item.id, item.summary, onWorklog, item.notes, item.domain),
         sleep(ctx.rules.deepWorkTimeoutMinutes * 60 * 1000).then(() => '__TIMEOUT__' as const),
       ]);
 
       if (result === '__TIMEOUT__') {
         updateAgendaItem(item.id, { status: 'cancelled', notes: 'Timed out' });
         appendWorkLog(item.id, 'Timed out');
-        onStatus({ task: item.summary, state: 'cancelled' });
+        onStatus({ task: item.summary, state: 'cancelled', agendaId: item.id });
         continue;
       }
 
@@ -133,28 +144,30 @@ export async function startDeepWorker(
         updateAgendaItem(item.id, { status: 'done', result });
         appendEpisodic('assistant', result, undefined, JSON.stringify({ async: true, re: item.summary }));
         onReply({ content: result, async: true, re: item.summary });
-        onStatus({ task: item.summary, state: 'done' });
+        onStatus({ task: item.summary, state: 'done', agendaId: item.id });
       } else {
         updateAgendaItem(item.id, { status: 'cancelled', notes: 'Stale — no longer relevant' });
         appendWorkLog(item.id, 'Cancelled: stale');
-        onStatus({ task: item.summary, state: 'cancelled' });
+        onStatus({ task: item.summary, state: 'cancelled', agendaId: item.id });
       }
     } catch (e) {
       console.error('Deep worker error:', e);
       updateAgendaItem(item.id, { status: 'cancelled', notes: `Error: ${String(e)}` });
-      onStatus({ task: item.summary, state: 'cancelled' });
+      onStatus({ task: item.summary, state: 'cancelled', agendaId: item.id });
     }
   }
 }
 
-async function runDeepWork(agendaId: string, summary: string, notes?: string): Promise<string> {
-  const msgs = buildDeepContext(summary, notes);
+async function runDeepWork(agendaId: string, summary: string, onWorklog: (event: WorklogEvent) => void, notes?: string, domain?: string): Promise<string> {
+  const msgs = buildDeepContext(summary, notes, domain);
   let content = '';
 
   for (let i = 0; i < 10; i++) {
     const res = await complete('deep', msgs, TOOLS);
     addTokens(Math.ceil(res.content.length / 4));
-    appendWorkLog(agendaId, `Step ${i}: ${res.content.slice(0, 200)}`);
+    const stepContent = res.content.slice(0, 2048);
+    appendWorkLog(agendaId, `Step ${i}: ${stepContent}`);
+    onWorklog({ agendaId, step: i, content: stepContent, timestamp: Date.now() });
 
     if (!res.toolCalls?.length) {
       content = res.content;
@@ -173,7 +186,9 @@ async function runDeepWork(agendaId: string, summary: string, notes?: string): P
 
     for (const tc of res.toolCalls) {
       const result = await executeTool(tc);
-      appendWorkLog(agendaId, `Tool ${tc.name}: ${result.output.slice(0, 200)}`);
+      const toolContent = `Tool ${tc.name}: ${result.output.slice(0, 2048)}`;
+      appendWorkLog(agendaId, toolContent);
+      onWorklog({ agendaId, step: i, content: toolContent, timestamp: Date.now() });
       msgs.push({ role: 'tool', tool_call_id: result.toolCallId, content: result.error ? `Error: ${result.error}` : result.output });
     }
   }
@@ -226,6 +241,13 @@ async function consolidate(
   const budget = ctx.rules.maxDailyTokens;
   const used = getTokenUsage();
 
+  // Step 0: Check due schedules
+  const dueSchedules = getDueSchedules();
+  for (const sched of dueSchedules) {
+    addAgendaItem(sched.description, sched.priority, undefined, ctx.rules.workingMemoryCap, sched.domain);
+    markScheduleRun(sched.id);
+  }
+
   // Step 1: Extract facts from unconsolidated episodes
   const episodes = getUnconsolidatedEpisodic();
   if (episodes.length > 0) {
@@ -256,6 +278,12 @@ async function consolidate(
     } catch { /* parse failure — skip */ }
 
     markEpisodicConsolidated(episodes.map((e) => e.id));
+  }
+
+  // Step 1b: Confidence decay on stale facts
+  const decayResult = decayStaleConfidence(ctx.rules.confidenceDecayCycles, ctx.rules.confidenceDecayRate, ctx.rules.confidenceArchiveBelow);
+  if (decayResult.decayed > 0) {
+    onThought(`Decayed ${decayResult.decayed} stale facts, archived ${decayResult.archived}`);
   }
 
   // Step 2: Compact episodic memory if too large
@@ -320,7 +348,7 @@ async function consolidate(
   ].join('\n\n');
 
   const res = await complete('deep', [
-    { role: 'system', content: 'Reflect on recent interactions. Respond with JSON:\n{"thought": "...", "personalityUpdates": [{"key": "...", "value": "...", "reason": "..."}], "proactiveMessage": "..." or null}' },
+    { role: 'system', content: 'Reflect on recent interactions. Respond with JSON:\n{"thought": "...", "personalityUpdates": [{"key": "...", "value": "...", "reason": "..."}], "neverAdditions": ["constraints to add to never-do list"], "proactiveMessage": "..." or null}' },
     { role: 'user', content: reflectText },
   ], undefined, { responseFormat: 'json', maxTokens: 500 });
 
@@ -330,6 +358,7 @@ async function consolidate(
     const parsed = JSON.parse(res.content) as {
       thought?: string;
       personalityUpdates?: Array<{ key: string; value: string; reason: string }>;
+      neverAdditions?: string[];
       proactiveMessage?: string | null;
     };
 
@@ -338,9 +367,16 @@ async function consolidate(
       appendEpisodic('system', `[Thought] ${parsed.thought}`);
     }
 
-    if (parsed.personalityUpdates && !ctx!.rules.personalityLock) {
-      for (const u of parsed.personalityUpdates) {
-        upsertPersonalityKey(u.key, u.value, u.reason);
+    if (!ctx!.rules.personalityLock) {
+      if (parsed.personalityUpdates) {
+        for (const u of parsed.personalityUpdates) {
+          upsertPersonalityKey(u.key, u.value, u.reason);
+        }
+      }
+      if (parsed.neverAdditions?.length) {
+        const current = getNeverList();
+        const updated = [...current, ...parsed.neverAdditions.filter((n) => !current.includes(n))];
+        upsertPersonalityKey('never', JSON.stringify(updated), 'consolidation reflection');
       }
     }
 
@@ -356,24 +392,28 @@ async function consolidate(
 async function loadPersonalityYaml(): Promise<Personality> {
   const raw = parse(await readFile(process.env.PERSONALITY_PATH || './config/personality.yaml', 'utf-8'));
   return {
-    name: raw.name || 'Lean',
+    name: raw.name || 'Claw',
     tone: raw.tone || 'direct, warm',
     interests: raw.interests || [],
     values: raw.values || [],
     quirks: raw.quirks || [],
+    never: raw.never || [],
   };
 }
 
 async function loadRulesYaml(): Promise<Rules> {
   const raw = parse(await readFile(process.env.RULES_PATH || './config/rules.yaml', 'utf-8'));
   return {
-    activeHours: env('LEANCLAW_ACTIVE_HOURS') || raw.active_hours || '08:00-23:00',
-    thinkIntervalMinutes: envInt('LEANCLAW_THINK_INTERVAL') ?? raw.think_interval_minutes ?? 15,
-    maxDailyTokens: envInt('LEANCLAW_MAX_TOKENS') ?? raw.max_daily_tokens ?? 50000,
+    activeHours: env('CLAWLET_ACTIVE_HOURS') || raw.active_hours || '08:00-23:00',
+    thinkIntervalMinutes: envInt('CLAWLET_THINK_INTERVAL') ?? raw.think_interval_minutes ?? 15,
+    maxDailyTokens: envInt('CLAWLET_MAX_TOKENS') ?? raw.max_daily_tokens ?? 50000,
     forbiddenTopics: raw.forbidden_topics || [],
     personalityLock: raw.personality_lock || false,
-    workingMemoryCap: envInt('LEANCLAW_MEMORY_CAP') ?? raw.working_memory_cap ?? 5,
-    deepWorkTimeoutMinutes: envInt('LEANCLAW_DEEP_TIMEOUT') ?? raw.deep_work_timeout_minutes ?? 10,
+    workingMemoryCap: envInt('CLAWLET_MEMORY_CAP') ?? raw.working_memory_cap ?? 5,
+    deepWorkTimeoutMinutes: envInt('CLAWLET_DEEP_TIMEOUT') ?? raw.deep_work_timeout_minutes ?? 10,
+    confidenceDecayCycles: envInt('CLAWLET_DECAY_CYCLES') ?? raw.confidence_decay_cycles ?? 20,
+    confidenceDecayRate: parseFloat(env('CLAWLET_DECAY_RATE') ?? '') || (raw.confidence_decay_rate ?? 0.1),
+    confidenceArchiveBelow: parseFloat(env('CLAWLET_ARCHIVE_BELOW') ?? '') || (raw.confidence_archive_below ?? 0.2),
   };
 }
 
@@ -382,13 +422,22 @@ async function loadRulesYaml(): Promise<Rules> {
 function buildIdentityPrompt(): string {
   if (!ctx) return '';
   const p = ctx.personality;
-  return `You are ${p.name}. Tone: ${p.tone}. Interests: ${p.interests.join(', ')}. Values: ${p.values.join(', ')}.${p.quirks.length ? ` Quirks: ${p.quirks.join(', ')}.` : ''}`;
+  const neverList = getNeverList();
+  let prompt = `You are ${p.name}. Tone: ${p.tone}. Interests: ${p.interests.join(', ')}. Values: ${p.values.join(', ')}.${p.quirks.length ? ` Quirks: ${p.quirks.join(', ')}.` : ''}`;
+  if (neverList.length) prompt += `\n\nYou must NEVER:\n${neverList.map((n) => `- ${n}`).join('\n')}`;
+  return prompt;
+}
+
+function getNeverList(): string[] {
+  const raw = getPersonalityAsObject().never;
+  if (!raw) return ctx?.personality.never || [];
+  try { return JSON.parse(raw) as string[]; } catch { return []; }
 }
 
 function buildFastContext(content: string): ChatCompletionMessageParam[] {
   const msgs: ChatCompletionMessageParam[] = [];
 
-  msgs.push({ role: 'system', content: buildIdentityPrompt() + '\n\nYou are the fast triage path. Respond with JSON:\n{"reply": "your conversational reply", "needsDeepWork": false, "taskSummary": "", "priority": 1}\n\nSet needsDeepWork=true only if the request requires tools, research, or multi-step reasoning. Priority: 1=low, 5=high.' });
+  msgs.push({ role: 'system', content: buildIdentityPrompt() + '\n\nYou are the fast triage path. Respond with JSON:\n{"reply": "your conversational reply", "needsDeepWork": false, "taskSummary": "", "priority": 1, "domain": "general"}\n\nDomain must be one of: technical, personal, creative, scheduling, general.\nSet needsDeepWork=true only if the request requires tools, research, or multi-step reasoning. Priority: 1=low, 5=high.' });
 
   // Procedural memory (high-confidence facts)
   const facts = getHighConfidenceFacts();
@@ -406,13 +455,13 @@ function buildFastContext(content: string): ChatCompletionMessageParam[] {
   return msgs;
 }
 
-function buildDeepContext(taskSummary: string, notes?: string): ChatCompletionMessageParam[] {
+function buildDeepContext(taskSummary: string, notes?: string, domain?: string): ChatCompletionMessageParam[] {
   const msgs: ChatCompletionMessageParam[] = [];
 
   msgs.push({ role: 'system', content: buildIdentityPrompt() + '\n\nYou are the deep worker. You have access to tools. Complete the task thoroughly and provide a clear result.' });
 
-  // All semantic facts
-  const facts = getAllSemanticFacts();
+  // Domain-filtered semantic facts
+  const facts = getRelevantFacts(domain);
   if (facts.length) {
     msgs.push({ role: 'system', content: 'Semantic memory:\n' + facts.map((f) => `- [${f.category}] ${f.content} (confidence: ${f.confidence})`).join('\n') });
   }
@@ -456,6 +505,8 @@ function envInt(key: string): number | undefined {
   return v !== undefined ? parseInt(v) : undefined;
 }
 
+const VALID_DOMAINS: Domain[] = ['technical', 'personal', 'creative', 'scheduling', 'general'];
+
 function parseTriageResult(raw: string): TriageResult {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
@@ -464,8 +515,22 @@ function parseTriageResult(raw: string): TriageResult {
       needsDeepWork: parsed.needsDeepWork === true,
       taskSummary: typeof parsed.taskSummary === 'string' ? parsed.taskSummary : '',
       priority: typeof parsed.priority === 'number' ? parsed.priority : 1,
+      domain: VALID_DOMAINS.includes(parsed.domain as Domain) ? (parsed.domain as Domain) : 'general',
     };
   } catch {
-    return { reply: raw, needsDeepWork: false, taskSummary: '', priority: 1 };
+    return { reply: raw, needsDeepWork: false, taskSummary: '', priority: 1, domain: 'general' };
   }
+}
+
+// --- Heuristic short-circuits ---
+
+const GREETING_RE = /^\s*(hi|hello|hey|good\s+(morning|afternoon|evening|night)|howdy|sup|yo|what'?s?\s*up)\s*[!?.]*\s*$/i;
+const CANCEL_RE = /^\s*(never\s*mind|forget\s*(it|about\s*it)|cancel\s*(that|it)?|nvm)\s*[!?.]*\s*$/i;
+
+interface ShortCircuitResult { reply: string }
+
+function tryShortCircuit(content: string): ShortCircuitResult | null {
+  if (GREETING_RE.test(content)) return { reply: 'Hey! What can I help you with?' };
+  if (CANCEL_RE.test(content)) return { reply: 'Got it, never mind then.' };
+  return null;
 }

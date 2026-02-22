@@ -1,15 +1,15 @@
-# AGENTS.md - LeanClaw
+# AGENTS.md - Clawlet
 
-AI agent instructions for working in the LeanClaw codebase.
+AI agent instructions for working in the Clawlet codebase.
 
 ## Project Overview
 
-LeanClaw is a self-hosted AI assistant with a dual-loop cognitive architecture. Fast triage path for instant replies, deep worker for async task processing, consolidation cycle for memory management. Runs in Docker.
+Clawlet is a self-hosted AI assistant with a dual-loop cognitive architecture. Fast triage path for instant replies, deep worker for async task processing, consolidation cycle for memory management. Runs in Docker.
 
 - **Language**: TypeScript
 - **Runtime**: Node.js 22
-- **Lines of Code Target**: ≤ 1,200
-- **Files Target**: ≤ 9 source files
+- **Lines of Code Target**: ~1,200–1,500 (guidance, not hard limit)
+- **Files Target**: ≤ 10 source files
 - **Dependencies Target**: ≤ 10 npm packages
 
 ## Build Commands
@@ -43,7 +43,7 @@ npx vitest --watch                  # Watch mode
 ## Code Style Guidelines
 
 ### File Organization
-- Maximum 9 source files in `src/`
+- Maximum 10 source files in `src/`
 - Each file has a single responsibility
 - Target file sizes: 50-500 lines
 - Keep it readable in one sitting
@@ -88,7 +88,7 @@ function helper(): void { ... }
 ### SQL/Database
 - Parameterized queries only
 - Idempotent migrations (CREATE TABLE IF NOT EXISTS)
-- SQLite exclusively — 6 tables: episodic, semantic, personality, agenda, work_log, meta
+- SQLite exclusively — 7 tables: episodic, semantic, personality, agenda, work_log, meta, schedules
 
 ### Testing
 - Unit tests co-located: `foo.ts` → `foo.test.ts`
@@ -105,6 +105,7 @@ Current allowed dependencies:
 - `yaml` — YAML parsing
 - `ulid` — Unique IDs
 - `glob` — File pattern matching
+- `cron-parser` — Cron expression parsing for scheduled tasks
 
 ## Configuration
 
@@ -127,15 +128,16 @@ Current allowed dependencies:
 
 ```
 src/
-├── agent.ts          # Dual-loop logic: fast path, deep worker, consolidation (~470 lines)
-├── memory.ts         # SQLite store, 6-table schema (~170 lines)
-├── agenda.ts         # Working memory CRUD with cap (~90 lines)
+├── agent.ts          # Dual-loop logic: fast path, deep worker, consolidation (~590 lines)
+├── memory.ts         # SQLite store, 7-table schema, JSONL log, decay (~250 lines)
+├── schedule.ts       # Cron-based scheduled tasks, CRUD (~95 lines)
+├── agenda.ts         # Working memory CRUD with cap + domain (~90 lines)
 ├── queue.ts          # File-based message queue (~60 lines)
-├── server.ts         # Express + WebSocket + wiring (~120 lines)
+├── server.ts         # Express + WebSocket + schedule API (~185 lines)
 ├── llm.ts            # Dual-tier OpenRouter client (~60 lines)
 ├── tools.ts          # 7 tools for deep worker (~70 lines)
-├── types.ts          # Shared interfaces (~130 lines)
-└── index.ts          # Entry point (~25 lines)
+├── types.ts          # Shared interfaces (~165 lines)
+└── index.ts          # Entry point (~28 lines)
 ```
 
 ## Pre-commit Checklist
@@ -144,8 +146,8 @@ src/
 2. `npm run lint` passes
 3. `npm test` passes
 4. `npm run build` succeeds
-5. `wc -l src/*.ts` ≤ 1,200 lines
-6. `ls src/*.ts | wc -l` ≤ 9 files
+5. `wc -l src/*.ts` ≤ ~1,500 lines
+6. `ls src/*.ts | wc -l` ≤ 10 files
 
 ## Design Principles
 

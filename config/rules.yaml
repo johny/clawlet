@@ -5,3 +5,6 @@ forbidden_topics: []
 personality_lock: false
 working_memory_cap: 5
 deep_work_timeout_minutes: 10
+confidence_decay_cycles: 20
+confidence_decay_rate: 0.1
+confidence_archive_below: 0.2

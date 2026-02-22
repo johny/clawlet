@@ -11,7 +11,7 @@ export interface AddResult {
   evictedAction?: 'done' | 'cancelled';
 }
 
-export function addAgendaItem(summary: string, priority: number, originMsg?: string, cap = 5): AddResult {
+export function addAgendaItem(summary: string, priority: number, originMsg?: string, cap = 5, domain?: string): AddResult {
   const db = getDb();
   const now = Date.now();
   let evicted: AgendaItem | undefined;
@@ -32,7 +32,7 @@ export function addAgendaItem(summary: string, priority: number, originMsg?: str
   }
 
   const id = ulid();
-  db.prepare('INSERT INTO agenda (id, summary, status, priority, origin_msg, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, summary, 'pending', priority, originMsg ?? null, now, now);
+  db.prepare('INSERT INTO agenda (id, summary, status, priority, domain, origin_msg, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, summary, 'pending', priority, domain ?? null, originMsg ?? null, now, now);
 
   const item = db.prepare('SELECT * FROM agenda WHERE id = ?').get(id) as AgendaItem;
   return { item, evicted, evictedAction };
