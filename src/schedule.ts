@@ -26,18 +26,11 @@ export function initSchedules(): void {
 
 // --- CRUD ---
 
-export function createSchedule(
-  description: string,
-  cronExpression: string,
-  domain: Domain = 'general',
-  priority = 3,
-): Schedule {
+export function createSchedule(description: string, cronExpression: string, domain: Domain = 'general', priority = 3): Schedule {
   const id = ulid();
   const now = Date.now();
   const nextRun = computeNextRun(cronExpression);
-  getDb().prepare(
-    'INSERT INTO schedules (id, description, cron_expression, domain, priority, enabled, next_run, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
-  ).run(id, description, cronExpression, domain, priority, nextRun, now);
+  getDb().prepare('INSERT INTO schedules (id, description, cron_expression, domain, priority, enabled, next_run, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)').run(id, description, cronExpression, domain, priority, nextRun, now);
   return getSchedule(id)!;
 }
 
@@ -52,16 +45,29 @@ export function getAllSchedules(): Schedule[] {
 export function updateSchedule(id: string, updates: Partial<Pick<Schedule, 'description' | 'cron_expression' | 'domain' | 'priority'>>): void {
   const sets: string[] = [];
   const values: unknown[] = [];
-  if (updates.description !== undefined) { sets.push('description = ?'); values.push(updates.description); }
-  if (updates.cron_expression !== undefined) {
-    sets.push('cron_expression = ?'); values.push(updates.cron_expression);
-    sets.push('next_run = ?'); values.push(computeNextRun(updates.cron_expression));
+  if (updates.description !== undefined) {
+    sets.push('description = ?');
+    values.push(updates.description);
   }
-  if (updates.domain !== undefined) { sets.push('domain = ?'); values.push(updates.domain); }
-  if (updates.priority !== undefined) { sets.push('priority = ?'); values.push(updates.priority); }
+  if (updates.cron_expression !== undefined) {
+    sets.push('cron_expression = ?');
+    values.push(updates.cron_expression);
+    sets.push('next_run = ?');
+    values.push(computeNextRun(updates.cron_expression));
+  }
+  if (updates.domain !== undefined) {
+    sets.push('domain = ?');
+    values.push(updates.domain);
+  }
+  if (updates.priority !== undefined) {
+    sets.push('priority = ?');
+    values.push(updates.priority);
+  }
   if (!sets.length) return;
   values.push(id);
-  getDb().prepare(`UPDATE schedules SET ${sets.join(', ')} WHERE id = ?`).run(...values);
+  getDb()
+    .prepare(`UPDATE schedules SET ${sets.join(', ')} WHERE id = ?`)
+    .run(...values);
 }
 
 export function deleteSchedule(id: string): void {
@@ -76,9 +82,7 @@ export function toggleSchedule(id: string): Schedule | null {
 // --- Due-check ---
 
 export function getDueSchedules(): Schedule[] {
-  return getDb().prepare(
-    'SELECT * FROM schedules WHERE enabled = 1 AND next_run <= ?',
-  ).all(Date.now()) as Schedule[];
+  return getDb().prepare('SELECT * FROM schedules WHERE enabled = 1 AND next_run <= ?').all(Date.now()) as Schedule[];
 }
 
 export function markScheduleRun(id: string): void {

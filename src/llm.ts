@@ -24,12 +24,7 @@ const client = new OpenAI({
   },
 });
 
-export async function complete(
-  tier: LLMTier,
-  messages: ChatCompletionMessageParam[],
-  tools?: Tool[],
-  options?: CompletionOptions
-): Promise<CompletionResult> {
+export async function complete(tier: LLMTier, messages: ChatCompletionMessageParam[], tools?: Tool[], options?: CompletionOptions): Promise<CompletionResult> {
   const toolDefinitions: ChatCompletionTool[] | undefined = tools?.map((t) => ({
     type: 'function',
     function: {
@@ -58,7 +53,16 @@ export async function complete(
       .map((tc) => ({
         id: tc.id,
         name: tc.function.name,
-        arguments: JSON.parse(tc.function.arguments),
+        arguments: parseToolArguments(tc.function.arguments),
       })),
   };
+}
+
+function parseToolArguments(raw: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
 }

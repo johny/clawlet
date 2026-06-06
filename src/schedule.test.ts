@@ -82,14 +82,18 @@ describe('toggleSchedule', () => {
 describe('getDueSchedules', () => {
   it('returns only enabled past-due schedules', () => {
     const sched = createSchedule('task', '0 9 * * *');
-    getDb().prepare('UPDATE schedules SET next_run = ? WHERE id = ?').run(Date.now() - 60000, sched.id);
+    getDb()
+      .prepare('UPDATE schedules SET next_run = ? WHERE id = ?')
+      .run(Date.now() - 60000, sched.id);
     const due = getDueSchedules();
     expect(due).toHaveLength(1);
   });
 
   it('excludes disabled schedules', () => {
     const sched = createSchedule('task', '0 9 * * *');
-    getDb().prepare('UPDATE schedules SET next_run = ?, enabled = 0 WHERE id = ?').run(Date.now() - 60000, sched.id);
+    getDb()
+      .prepare('UPDATE schedules SET next_run = ?, enabled = 0 WHERE id = ?')
+      .run(Date.now() - 60000, sched.id);
     expect(getDueSchedules()).toHaveLength(0);
   });
 });

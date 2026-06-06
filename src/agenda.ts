@@ -50,14 +50,31 @@ export function updateAgendaItem(id: string, updates: Partial<Pick<AgendaItem, '
   const sets: string[] = ['updated_at = ?'];
   const values: unknown[] = [Date.now()];
 
-  if (updates.status !== undefined) { sets.push('status = ?'); values.push(updates.status); }
-  if (updates.priority !== undefined) { sets.push('priority = ?'); values.push(updates.priority); }
-  if (updates.notes !== undefined) { sets.push('notes = ?'); values.push(updates.notes); }
-  if (updates.result !== undefined) { sets.push('result = ?'); values.push(updates.result); }
-  if (updates.summary !== undefined) { sets.push('summary = ?'); values.push(updates.summary); }
+  if (updates.status !== undefined) {
+    sets.push('status = ?');
+    values.push(updates.status);
+  }
+  if (updates.priority !== undefined) {
+    sets.push('priority = ?');
+    values.push(updates.priority);
+  }
+  if (updates.notes !== undefined) {
+    sets.push('notes = ?');
+    values.push(updates.notes);
+  }
+  if (updates.result !== undefined) {
+    sets.push('result = ?');
+    values.push(updates.result);
+  }
+  if (updates.summary !== undefined) {
+    sets.push('summary = ?');
+    values.push(updates.summary);
+  }
 
   values.push(id);
-  getDb().prepare(`UPDATE agenda SET ${sets.join(', ')} WHERE id = ?`).run(...values);
+  getDb()
+    .prepare(`UPDATE agenda SET ${sets.join(', ')} WHERE id = ?`)
+    .run(...values);
 }
 
 export function getAgendaItem(id: string): AgendaItem | null {

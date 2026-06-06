@@ -34,11 +34,7 @@ import { readFile } from 'fs/promises';
 import { complete } from './llm.js';
 import { executeTool } from './tools.js';
 import { getDueSchedules, markScheduleRun } from './schedule.js';
-import {
-  initDb, closeDb, appendEpisodic, getPersonalityAsObject, addTokens,
-  upsertSemantic, getAllSemanticFacts, upsertPersonalityKey, getRecentEpisodic,
-  episodicTokenCount, markEpisodicConsolidated,
-} from './memory.js';
+import { initDb, closeDb, appendEpisodic, getPersonalityAsObject, addTokens, upsertSemantic, getAllSemanticFacts, upsertPersonalityKey, getRecentEpisodic, episodicTokenCount, markEpisodicConsolidated } from './memory.js';
 import { addAgendaItem, getOpenItems, getAllAgendaItems, getWorkLog } from './agenda.js';
 import { initAgent, processFastPath, startDeepWorker, startConsolidationLoop } from './agent.js';
 import type { CompletionResult, ReplyEvent, StatusEvent, WorklogEvent } from './types.js';
@@ -169,7 +165,9 @@ describe('initAgent', () => {
 // --- processFastPath ---
 
 describe('processFastPath', () => {
-  beforeEach(async () => { await initAgent(); });
+  beforeEach(async () => {
+    await initAgent();
+  });
 
   it('short-circuits greetings without LLM call', async () => {
     const replies: ReplyEvent[] = [];
@@ -268,7 +266,9 @@ describe('processFastPath', () => {
 // --- Domain routing ---
 
 describe('triage domain routing', () => {
-  beforeEach(async () => { await initAgent(); });
+  beforeEach(async () => {
+    await initAgent();
+  });
 
   it('defaults to general for invalid domain', async () => {
     mockComplete.mockResolvedValue({
@@ -309,7 +309,11 @@ describe('startDeepWorker', () => {
     const replies: ReplyEvent[] = [];
     const statuses: StatusEvent[] = [];
     const worklogs: WorklogEvent[] = [];
-    void startDeepWorker((e) => replies.push(e), (e) => statuses.push(e), (e) => worklogs.push(e));
+    void startDeepWorker(
+      (e) => replies.push(e),
+      (e) => statuses.push(e),
+      (e) => worklogs.push(e),
+    );
 
     // Advance past sleep(1000) and let async work resolve
     await advanceAndFlush(1100);
@@ -344,7 +348,11 @@ describe('startDeepWorker', () => {
 
     const worklogs: WorklogEvent[] = [];
     const statuses: StatusEvent[] = [];
-    void startDeepWorker(() => {}, (e) => statuses.push(e), (e) => worklogs.push(e));
+    void startDeepWorker(
+      () => {},
+      (e) => statuses.push(e),
+      (e) => worklogs.push(e),
+    );
 
     await advanceAndFlush(1100);
 
@@ -366,7 +374,11 @@ describe('startDeepWorker', () => {
     });
 
     const statuses: StatusEvent[] = [];
-    void startDeepWorker(() => {}, (e) => statuses.push(e), () => {});
+    void startDeepWorker(
+      () => {},
+      (e) => statuses.push(e),
+      () => {},
+    );
 
     await advanceAndFlush(1100);
 
@@ -381,7 +393,11 @@ describe('startDeepWorker', () => {
     mockComplete.mockRejectedValue(new Error('LLM down'));
 
     const statuses: StatusEvent[] = [];
-    void startDeepWorker(() => {}, (e) => statuses.push(e), () => {});
+    void startDeepWorker(
+      () => {},
+      (e) => statuses.push(e),
+      () => {},
+    );
 
     await advanceAndFlush(1100);
 
@@ -398,7 +414,11 @@ describe('startDeepWorker', () => {
     mockComplete.mockImplementation(() => new Promise(() => {}));
 
     const statuses: StatusEvent[] = [];
-    void startDeepWorker(() => {}, (e) => statuses.push(e), () => {});
+    void startDeepWorker(
+      () => {},
+      (e) => statuses.push(e),
+      () => {},
+    );
 
     // Advance past sleep(1000) + deep work timeout (10 min = 600000ms)
     await advanceAndFlush(1100);
@@ -423,7 +443,11 @@ describe('startDeepWorker', () => {
 
     const statuses: StatusEvent[] = [];
     const replies: ReplyEvent[] = [];
-    void startDeepWorker((e) => replies.push(e), (e) => statuses.push(e), () => {});
+    void startDeepWorker(
+      (e) => replies.push(e),
+      (e) => statuses.push(e),
+      () => {},
+    );
 
     await advanceAndFlush(1100);
 
@@ -435,7 +459,11 @@ describe('startDeepWorker', () => {
 
   it('skips when no pending items', async () => {
     const statuses: StatusEvent[] = [];
-    void startDeepWorker(() => {}, (e) => statuses.push(e), () => {});
+    void startDeepWorker(
+      () => {},
+      (e) => statuses.push(e),
+      () => {},
+    );
 
     await advanceAndFlush(2100);
 
@@ -481,7 +509,10 @@ describe('startConsolidationLoop', () => {
     });
 
     const thoughts: string[] = [];
-    void startConsolidationLoop((t) => thoughts.push(t), () => {});
+    void startConsolidationLoop(
+      (t) => thoughts.push(t),
+      () => {},
+    );
 
     await advanceAndFlush(61_000);
 
@@ -490,15 +521,16 @@ describe('startConsolidationLoop', () => {
   });
 
   it('fires due schedules as agenda items', async () => {
-    mockGetDueSchedules.mockReturnValue([
-      { id: 's1', description: 'check logs', cron_expression: '0 9 * * *', domain: 'technical' as const, priority: 3, enabled: 1, next_run: Date.now() - 1000, last_run: null, created_at: Date.now() },
-    ]);
+    mockGetDueSchedules.mockReturnValue([{ id: 's1', description: 'check logs', cron_expression: '0 9 * * *', domain: 'technical' as const, priority: 3, enabled: 1, next_run: Date.now() - 1000, last_run: null, created_at: Date.now() }]);
 
     mockComplete.mockResolvedValue({
       content: JSON.stringify({ thought: 'scheduled task fired', personalityUpdates: [], neverAdditions: [], proactiveMessage: null }),
     } as CompletionResult);
 
-    void startConsolidationLoop(() => {}, () => {});
+    void startConsolidationLoop(
+      () => {},
+      () => {},
+    );
 
     await advanceAndFlush(61_000);
 
@@ -524,7 +556,10 @@ describe('startConsolidationLoop', () => {
       } as CompletionResult;
     });
 
-    void startConsolidationLoop(() => {}, () => {});
+    void startConsolidationLoop(
+      () => {},
+      () => {},
+    );
 
     await advanceAndFlush(61_000);
 
@@ -552,7 +587,10 @@ describe('startConsolidationLoop', () => {
     });
 
     const messages: ReplyEvent[] = [];
-    void startConsolidationLoop(() => {}, (e) => messages.push(e));
+    void startConsolidationLoop(
+      () => {},
+      (e) => messages.push(e),
+    );
 
     await advanceAndFlush(61_000);
 
@@ -567,7 +605,10 @@ describe('startConsolidationLoop', () => {
       content: JSON.stringify({ facts: [], adjustments: [] }),
     } as CompletionResult);
 
-    void startConsolidationLoop(() => {}, () => {});
+    void startConsolidationLoop(
+      () => {},
+      () => {},
+    );
 
     await advanceAndFlush(61_000);
 
@@ -589,7 +630,10 @@ describe('startConsolidationLoop', () => {
       return { content: JSON.stringify({ thought: 'done', personalityUpdates: [], neverAdditions: [], proactiveMessage: null }) } as CompletionResult;
     });
 
-    void startConsolidationLoop(() => {}, () => {});
+    void startConsolidationLoop(
+      () => {},
+      () => {},
+    );
 
     await advanceAndFlush(61_000);
 
@@ -611,7 +655,10 @@ describe('startConsolidationLoop', () => {
       return { content: JSON.stringify({ thought: 'cleaned', personalityUpdates: [], neverAdditions: [], proactiveMessage: null }) } as CompletionResult;
     });
 
-    void startConsolidationLoop(() => {}, () => {});
+    void startConsolidationLoop(
+      () => {},
+      () => {},
+    );
 
     await advanceAndFlush(61_000);
 
@@ -637,7 +684,10 @@ describe('startConsolidationLoop', () => {
       return { content: JSON.stringify({ thought: 'adjusted', personalityUpdates: [], neverAdditions: [], proactiveMessage: null }) } as CompletionResult;
     });
 
-    void startConsolidationLoop(() => {}, () => {});
+    void startConsolidationLoop(
+      () => {},
+      () => {},
+    );
 
     // Give extra time for multi-step consolidation to complete
     await advanceAndFlush(62_000);
@@ -653,7 +703,10 @@ describe('startConsolidationLoop', () => {
   it('skips when token budget exhausted', async () => {
     addTokens(999999);
 
-    void startConsolidationLoop(() => {}, () => {});
+    void startConsolidationLoop(
+      () => {},
+      () => {},
+    );
 
     await advanceAndFlush(61_000);
 
@@ -684,7 +737,10 @@ describe('startConsolidationLoop', () => {
       return { content: JSON.stringify({ thought: 'compacted', personalityUpdates: [], neverAdditions: [], proactiveMessage: null }) } as CompletionResult;
     });
 
-    void startConsolidationLoop(() => {}, () => {});
+    void startConsolidationLoop(
+      () => {},
+      () => {},
+    );
 
     await advanceAndFlush(62_000);
 
@@ -720,7 +776,10 @@ confidence_archive_below: 0.2
     await initAgent();
     appendEpisodic('user', 'should not consolidate');
 
-    void startConsolidationLoop(() => {}, () => {});
+    void startConsolidationLoop(
+      () => {},
+      () => {},
+    );
 
     await advanceAndFlush(61_000);
 
@@ -733,7 +792,10 @@ confidence_archive_below: 0.2
     mockComplete.mockRejectedValue(new Error('LLM exploded'));
 
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    void startConsolidationLoop(() => {}, () => {});
+    void startConsolidationLoop(
+      () => {},
+      () => {},
+    );
 
     await advanceAndFlush(61_000);
 
@@ -748,7 +810,10 @@ confidence_archive_below: 0.2
       content: JSON.stringify({ thought: 'nothing to extract', personalityUpdates: [], neverAdditions: [], proactiveMessage: null }),
     } as CompletionResult);
 
-    void startConsolidationLoop(() => {}, () => {});
+    void startConsolidationLoop(
+      () => {},
+      () => {},
+    );
 
     await advanceAndFlush(61_000);
 
@@ -794,7 +859,11 @@ describe('startDeepWorker context assembly', () => {
       return { content: '{"stillRelevant": true}' } as CompletionResult;
     });
 
-    void startDeepWorker(() => {}, () => {}, () => {});
+    void startDeepWorker(
+      () => {},
+      () => {},
+      () => {},
+    );
 
     await advanceAndFlush(1100);
 
@@ -822,7 +891,11 @@ describe('startDeepWorker context assembly', () => {
       return { content: '{"stillRelevant": true}' } as CompletionResult;
     });
 
-    void startDeepWorker(() => {}, () => {}, () => {});
+    void startDeepWorker(
+      () => {},
+      () => {},
+      () => {},
+    );
 
     await advanceAndFlush(1100);
 

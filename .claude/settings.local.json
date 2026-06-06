@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(wc:*)",
+      "Bash(npx tsc:*)",
+      "Bash(ls:*)",
+      "Bash(npx eslint:*)",
+      "Bash(docker build:*)",
+      "Bash(head:*)",
+      "Bash(du:*)",
+      "Bash(gh issue:*)",
+      "Bash(node:*)",
+      "Bash(npx vitest:*)",
+      "Bash(npm run:*)",
+      "WebFetch(domain:github.com)",
+      "WebSearch",
+      "Bash(npm install:*)",
+      "Bash(npm test:*)"
+    ]
+  }
+}

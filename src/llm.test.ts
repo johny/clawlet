@@ -29,9 +29,7 @@ describe('complete', () => {
     const result = await complete('fast', [{ role: 'user', content: 'hello' }]);
     expect(result.content).toBe('{"reply":"hi"}');
     expect(result.toolCalls).toBeUndefined();
-    expect(mockCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ model: expect.stringContaining('llama') }),
-    );
+    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ model: expect.stringContaining('llama') }));
   });
 
   it('calls deep model for deep tier', async () => {
@@ -40,9 +38,7 @@ describe('complete', () => {
     });
 
     await complete('deep', [{ role: 'user', content: 'think hard' }]);
-    expect(mockCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ model: expect.stringContaining('claude') }),
-    );
+    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ model: expect.stringContaining('claude') }));
   });
 
   it('passes tools when provided', async () => {
@@ -62,14 +58,14 @@ describe('complete', () => {
 
   it('returns parsed tool calls', async () => {
     mockCreate.mockResolvedValue({
-      choices: [{
-        message: {
-          content: '',
-          tool_calls: [
-            { id: 'tc1', type: 'function', function: { name: 'read_file', arguments: '{"path":"/tmp/test"}' } },
-          ],
+      choices: [
+        {
+          message: {
+            content: '',
+            tool_calls: [{ id: 'tc1', type: 'function', function: { name: 'read_file', arguments: '{"path":"/tmp/test"}' } }],
+          },
         },
-      }],
+      ],
     });
 
     const result = await complete('deep', [{ role: 'user', content: 'read file' }]);
@@ -99,9 +95,7 @@ describe('complete', () => {
     });
 
     await complete('fast', [{ role: 'user', content: 'test' }], undefined, { temperature: 0.9 });
-    expect(mockCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ temperature: 0.9 }),
-    );
+    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ temperature: 0.9 }));
   });
 
   it('returns empty string when content is null', async () => {
@@ -119,8 +113,6 @@ describe('complete', () => {
     });
 
     await complete('fast', [{ role: 'user', content: 'hi' }]);
-    expect(mockCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ tools: undefined, tool_choice: undefined }),
-    );
+    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ tools: undefined, tool_choice: undefined }));
   });
 });

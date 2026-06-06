@@ -1,9 +1,16 @@
 {
   "name": "clawlet",
   "version": "1.0.0",
-  "description": "A self-hosted AI assistant that thinks for itself. ~800 lines of TypeScript.",
+  "description": "A small self-hosted AI assistant with fast replies, async deep work, and SQLite memory.",
   "type": "module",
   "main": "dist/index.js",
+  "files": [
+    "dist",
+    "dashboard",
+    "config",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "tsc",
     "dev": "tsx watch src/index.ts",
@@ -22,7 +29,6 @@
     "autonomous",
     "openrouter"
   ],
-  "author": "",
   "license": "MIT",
   "dependencies": {
     "better-sqlite3": "^12.6.2",

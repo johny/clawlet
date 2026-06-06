@@ -32,31 +32,33 @@ export async function enqueue(message: Omit<QueueMessage, 'id' | 'timestamp'>): 
 
 export async function dequeue(): Promise<QueueMessage | null> {
   const p = paths();
-  const files = (await readdir(p.in)).filter(f => f.endsWith('.json')).sort();
+  const files = (await readdir(p.in)).filter((f) => f.endsWith('.json')).sort();
   if (!files.length) return null;
-  
+
   const file = files[0];
   const src = join(p.in, file);
   const dst = join(p.proc, file);
-  
+
   try {
     await rename(src, dst);
     return JSON.parse(await readFile(dst, 'utf-8')) as QueueMessage;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 export async function completeQueueItem(id: string, response: string): Promise<void> {
   const p = paths();
   await writeFile(join(p.out, `${id}.json`), JSON.stringify({ id, response, time: Date.now() }));
-  try { await unlink(join(p.proc, `${id}.json`)); } catch { /* cleanup — file may already be gone */ }
+  try {
+    await unlink(join(p.proc, `${id}.json`));
+  } catch {
+    /* cleanup — file may already be gone */
+  }
 }
 
 export async function getStats() {
   const p = paths();
-  const [i, pr, o] = await Promise.all([
-    readdir(p.in).then(f => f.filter(x => x.endsWith('.json')).length),
-    readdir(p.proc).then(f => f.filter(x => x.endsWith('.json')).length),
-    readdir(p.out).then(f => f.filter(x => x.endsWith('.json')).length),
-  ]);
+  const [i, pr, o] = await Promise.all([readdir(p.in).then((f) => f.filter((x) => x.endsWith('.json')).length), readdir(p.proc).then((f) => f.filter((x) => x.endsWith('.json')).length), readdir(p.out).then((f) => f.filter((x) => x.endsWith('.json')).length)]);
   return { incoming: i, processing: pr, outgoing: o };
 }

@@ -1,7 +1,7 @@
-// src/memory.ts - SQLite store with 6-table schema + JSONL safety log
+// src/memory.ts - SQLite store with 7-table schema + JSONL safety log
 
 import { appendFileSync, mkdirSync, existsSync } from 'fs';
-import { join } from 'path';
+import { dirname, join } from 'path';
 
 import Database from 'better-sqlite3';
 import { ulid } from 'ulid';
@@ -26,7 +26,9 @@ function appendToJSONL(entry: Record<string, unknown>): void {
 let _db: Database.Database | null = null;
 
 export function initDb(): void {
-  _db = new Database(process.env.DB_PATH || './data/clawlet.db');
+  const dbPath = process.env.DB_PATH || './data/clawlet.db';
+  mkdirSync(dirname(dbPath), { recursive: true });
+  _db = new Database(dbPath);
   _db.pragma('journal_mode = WAL');
 
   _db.exec(`
@@ -85,8 +87,16 @@ export function initDb(): void {
   `);
 
   // Idempotent migrations
-  try { _db.exec('ALTER TABLE semantic ADD COLUMN last_referenced INTEGER'); } catch { /* exists */ }
-  try { _db.exec('ALTER TABLE agenda ADD COLUMN domain TEXT'); } catch { /* exists */ }
+  try {
+    _db.exec('ALTER TABLE semantic ADD COLUMN last_referenced INTEGER');
+  } catch {
+    /* exists */
+  }
+  try {
+    _db.exec('ALTER TABLE agenda ADD COLUMN domain TEXT');
+  } catch {
+    /* exists */
+  }
 }
 
 export function getDb(): Database.Database {
@@ -99,7 +109,9 @@ export function getDb(): Database.Database {
 export function appendEpisodic(role: string, content: string, channel?: string, metadata?: string): string {
   const id = ulid();
   const timestamp = Date.now();
-  getDb().prepare('INSERT INTO episodic (id, role, content, channel, metadata, timestamp) VALUES (?, ?, ?, ?, ?, ?)').run(id, role, content, channel ?? null, metadata ?? null, timestamp);
+  getDb()
+    .prepare('INSERT INTO episodic (id, role, content, channel, metadata, timestamp) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, role, content, channel ?? null, metadata ?? null, timestamp);
   appendToJSONL({ id, role, content, channel: channel ?? null, metadata: metadata ?? null, timestamp });
   return id;
 }
@@ -124,7 +136,9 @@ export function episodicTokenCount(): number {
 export function markEpisodicConsolidated(ids: string[]): void {
   if (!ids.length) return;
   const stmt = getDb().prepare("UPDATE episodic SET metadata = COALESCE(metadata || ',', '') || 'consolidated' WHERE id = ?");
-  const tx = getDb().transaction(() => { for (const id of ids) stmt.run(id); });
+  const tx = getDb().transaction(() => {
+    for (const id of ids) stmt.run(id);
+  });
   tx();
 }
 
@@ -132,14 +146,18 @@ export function deleteEpisodicBatch(ids: string[]): void {
   if (!ids.length) return;
   appendToJSONL({ type: 'compaction', ids, timestamp: Date.now() });
   const placeholders = ids.map(() => '?').join(',');
-  getDb().prepare(`DELETE FROM episodic WHERE id IN (${placeholders})`).run(...ids);
+  getDb()
+    .prepare(`DELETE FROM episodic WHERE id IN (${placeholders})`)
+    .run(...ids);
 }
 
 // --- Semantic ---
 
 export function upsertSemantic(fact: Omit<SemanticFact, 'id' | 'created_at' | 'updated_at'>): void {
   const now = Date.now();
-  getDb().prepare(`INSERT INTO semantic (id, category, content, confidence, source_episode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(category, content) DO UPDATE SET confidence=excluded.confidence, updated_at=excluded.updated_at`).run(ulid(), fact.category, fact.content, fact.confidence, fact.source_episode ?? null, now, now);
+  getDb()
+    .prepare(`INSERT INTO semantic (id, category, content, confidence, source_episode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(category, content) DO UPDATE SET confidence=excluded.confidence, updated_at=excluded.updated_at`)
+    .run(ulid(), fact.category, fact.content, fact.confidence, fact.source_episode ?? null, now, now);
 }
 
 export function getHighConfidenceFacts(min = 0.8): SemanticFact[] {
@@ -168,18 +186,16 @@ export function getRelevantFacts(domain?: string): SemanticFact[] {
   const categories = DOMAIN_CATEGORIES[domain];
   if (!categories?.length) return getHighConfidenceFacts();
   const placeholders = categories.map(() => '?').join(',');
-  const facts = getDb().prepare(
-    `SELECT * FROM semantic WHERE confidence >= 0.5 AND category IN (${placeholders}) ORDER BY confidence DESC, updated_at DESC`
-  ).all(...categories) as SemanticFact[];
+  const facts = getDb()
+    .prepare(`SELECT * FROM semantic WHERE confidence >= 0.5 AND category IN (${placeholders}) ORDER BY confidence DESC, updated_at DESC`)
+    .all(...categories) as SemanticFact[];
   touchLastReferenced(facts);
   return facts;
 }
 
 export function decayStaleConfidence(cycles: number, rate: number, archiveBelow: number): { decayed: number; archived: number } {
-  const threshold = Date.now() - (cycles * 15 * 60 * 1000);
-  const stale = getDb().prepare(
-    'SELECT id, confidence FROM semantic WHERE (last_referenced IS NULL OR last_referenced < ?) AND confidence > ?'
-  ).all(threshold, archiveBelow) as Array<{ id: string; confidence: number }>;
+  const threshold = Date.now() - cycles * 15 * 60 * 1000;
+  const stale = getDb().prepare('SELECT id, confidence FROM semantic WHERE (last_referenced IS NULL OR last_referenced < ?) AND confidence > ?').all(threshold, archiveBelow) as Array<{ id: string; confidence: number }>;
   let decayed = 0;
   let archived = 0;
   const stmt = getDb().prepare('UPDATE semantic SET confidence = ?, updated_at = ? WHERE id = ?');
@@ -200,7 +216,9 @@ function touchLastReferenced(facts: SemanticFact[]): void {
   if (!facts.length) return;
   const now = Date.now();
   const stmt = getDb().prepare('UPDATE semantic SET last_referenced = ? WHERE id = ?');
-  const tx = getDb().transaction(() => { for (const f of facts) stmt.run(now, f.id); });
+  const tx = getDb().transaction(() => {
+    for (const f of facts) stmt.run(now, f.id);
+  });
   tx();
 }
 
@@ -229,7 +247,9 @@ export function getTokenUsage(): number {
 }
 
 export function addTokens(n: number): void {
-  getDb().prepare("INSERT INTO meta (key, value) VALUES ('tokens', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run((getTokenUsage() + n).toString());
+  getDb()
+    .prepare("INSERT INTO meta (key, value) VALUES ('tokens', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .run((getTokenUsage() + n).toString());
 }
 
 // --- Stats ---
@@ -242,5 +262,8 @@ export function getStats(): { episodic: number; semantic: number; tokens: number
 }
 
 export function closeDb(): void {
-  if (_db) { _db.close(); _db = null; }
+  if (_db) {
+    _db.close();
+    _db = null;
+  }
 }

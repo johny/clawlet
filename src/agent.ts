@@ -5,19 +5,10 @@ import { parse } from 'yaml';
 
 import { complete } from './llm.js';
 import { TOOLS, executeTool } from './tools.js';
-import {
-  appendEpisodic, getRecentEpisodic, getUnconsolidatedEpisodic, getOldestEpisodic,
-  episodicTokenCount, markEpisodicConsolidated, deleteEpisodicBatch,
-  upsertSemantic, getHighConfidenceFacts, getAllSemanticFacts, getRelevantFacts, decayStaleConfidence,
-  upsertPersonalityKey, getPersonalityAsObject,
-  addTokens, getTokenUsage,
-} from './memory.js';
+import { appendEpisodic, getRecentEpisodic, getUnconsolidatedEpisodic, getOldestEpisodic, episodicTokenCount, markEpisodicConsolidated, deleteEpisodicBatch, upsertSemantic, getHighConfidenceFacts, getAllSemanticFacts, getRelevantFacts, decayStaleConfidence, upsertPersonalityKey, getPersonalityAsObject, addTokens, getTokenUsage } from './memory.js';
 import { addAgendaItem, getNextPendingItem, getOpenItems, updateAgendaItem, appendWorkLog } from './agenda.js';
 import { getDueSchedules, markScheduleRun } from './schedule.js';
-import type {
-  AgentContext, Domain, Personality, Rules, TriageResult, ReplyEvent, StatusEvent, WorklogEvent,
-  ChatCompletionMessageParam,
-} from './types.js';
+import type { AgentContext, Domain, Personality, Rules, TriageResult, ReplyEvent, StatusEvent, WorklogEvent, ChatCompletionMessageParam } from './types.js';
 
 let ctx: AgentContext | null = null;
 
@@ -42,12 +33,7 @@ export async function initAgent(): Promise<void> {
 
 // --- Fast Path ---
 
-export async function processFastPath(
-  content: string,
-  channel: string,
-  msgId: string,
-  onReply: (event: ReplyEvent) => void
-): Promise<void> {
+export async function processFastPath(content: string, channel: string, msgId: string, onReply: (event: ReplyEvent) => void): Promise<void> {
   if (!ctx) throw new Error('Agent not initialized');
   if (getTokenUsage() > ctx.rules.maxDailyTokens) {
     onReply({ content: 'Daily token limit reached. See you tomorrow!', channel });
@@ -83,7 +69,7 @@ export async function processFastPath(
 
   // Always await the fast model for triage
   const result = timedOut ? await fastPromise : winner!;
-  addTokens(Math.ceil((result.content.length) / 4));
+  addTokens(Math.ceil(result.content.length / 4));
 
   // Parse triage result
   const triage = parseTriageResult(result.content);
@@ -108,11 +94,7 @@ export async function processFastPath(
 
 // --- Deep Worker ---
 
-export async function startDeepWorker(
-  onReply: (event: ReplyEvent) => void,
-  onStatus: (event: StatusEvent) => void,
-  onWorklog: (event: WorklogEvent) => void,
-): Promise<void> {
+export async function startDeepWorker(onReply: (event: ReplyEvent) => void, onStatus: (event: StatusEvent) => void, onWorklog: (event: WorklogEvent) => void): Promise<void> {
   while (true) {
     await sleep(1000);
     if (!ctx) continue;
@@ -125,10 +107,7 @@ export async function startDeepWorker(
     appendWorkLog(item.id, `Started: ${item.summary}`);
 
     try {
-      const result = await Promise.race([
-        runDeepWork(item.id, item.summary, onWorklog, item.notes, item.domain),
-        sleep(ctx.rules.deepWorkTimeoutMinutes * 60 * 1000).then(() => '__TIMEOUT__' as const),
-      ]);
+      const result = await Promise.race([runDeepWork(item.id, item.summary, onWorklog, item.notes, item.domain), sleep(ctx.rules.deepWorkTimeoutMinutes * 60 * 1000).then(() => '__TIMEOUT__' as const)]);
 
       if (result === '__TIMEOUT__') {
         updateAgendaItem(item.id, { status: 'cancelled', notes: 'Timed out' });
@@ -200,10 +179,15 @@ async function checkCoherence(summary: string): Promise<boolean> {
   try {
     const recent = getRecentEpisodic(5);
     const recentText = recent.map((e) => `${e.role}: ${e.content.slice(0, 100)}`).join('\n');
-    const res = await complete('fast', [
-      { role: 'system', content: 'You are a relevance checker. Respond with JSON: {"stillRelevant": boolean, "reason": "..."}' },
-      { role: 'user', content: `Task: "${summary}"\n\nRecent conversation:\n${recentText}\n\nIs this task still relevant to the user?` },
-    ], undefined, { responseFormat: 'json', maxTokens: 100 });
+    const res = await complete(
+      'fast',
+      [
+        { role: 'system', content: 'You are a relevance checker. Respond with JSON: {"stillRelevant": boolean, "reason": "..."}' },
+        { role: 'user', content: `Task: "${summary}"\n\nRecent conversation:\n${recentText}\n\nIs this task still relevant to the user?` },
+      ],
+      undefined,
+      { responseFormat: 'json', maxTokens: 100 },
+    );
 
     addTokens(Math.ceil(res.content.length / 4));
     const parsed = JSON.parse(res.content) as { stillRelevant: boolean };
@@ -215,12 +199,12 @@ async function checkCoherence(summary: string): Promise<boolean> {
 
 // --- Consolidation Loop ---
 
-export async function startConsolidationLoop(
-  onThought: (t: string) => void,
-  onMessage: (event: ReplyEvent) => void
-): Promise<void> {
+export async function startConsolidationLoop(onThought: (t: string) => void, onMessage: (event: ReplyEvent) => void): Promise<void> {
   while (true) {
-    if (!ctx) { await sleep(5000); continue; }
+    if (!ctx) {
+      await sleep(5000);
+      continue;
+    }
     await sleep(ctx.rules.thinkIntervalMinutes * 60 * 1000);
     if (!isActiveHours(ctx.rules)) continue;
     if (getTokenUsage() > ctx.rules.maxDailyTokens) continue;
@@ -233,10 +217,7 @@ export async function startConsolidationLoop(
   }
 }
 
-async function consolidate(
-  onThought: (t: string) => void,
-  onMessage: (event: ReplyEvent) => void
-): Promise<void> {
+async function consolidate(onThought: (t: string) => void, onMessage: (event: ReplyEvent) => void): Promise<void> {
   if (!ctx) return;
   const budget = ctx.rules.maxDailyTokens;
   const used = getTokenUsage();
@@ -252,10 +233,15 @@ async function consolidate(
   const episodes = getUnconsolidatedEpisodic();
   if (episodes.length > 0) {
     const episodeText = episodes.map((e) => `[${e.role}] ${e.content.slice(0, 300)}`).join('\n');
-    const res = await complete('deep', [
-      { role: 'system', content: 'Extract semantic facts from these conversation episodes. Respond with JSON:\n{"facts": [{"category": "...", "content": "...", "confidence": 0.0-1.0}], "adjustments": [{"content": "...", "newConfidence": 0.0-1.0}]}' },
-      { role: 'user', content: episodeText },
-    ], undefined, { responseFormat: 'json', maxTokens: 800 });
+    const res = await complete(
+      'deep',
+      [
+        { role: 'system', content: 'Extract semantic facts from these conversation episodes. Respond with JSON:\n{"facts": [{"category": "...", "content": "...", "confidence": 0.0-1.0}], "adjustments": [{"content": "...", "newConfidence": 0.0-1.0}]}' },
+        { role: 'user', content: episodeText },
+      ],
+      undefined,
+      { responseFormat: 'json', maxTokens: 800 },
+    );
 
     addTokens(Math.ceil(res.content.length / 4));
 
@@ -275,7 +261,9 @@ async function consolidate(
           upsertSemantic({ category: 'knowledge', content: a.content, confidence: a.newConfidence });
         }
       }
-    } catch { /* parse failure — skip */ }
+    } catch {
+      /* parse failure — skip */
+    }
 
     markEpisodicConsolidated(episodes.map((e) => e.id));
   }
@@ -291,10 +279,15 @@ async function consolidate(
     const oldest = getOldestEpisodic(50);
     if (oldest.length > 0) {
       const text = oldest.map((e) => `[${e.role}] ${e.content.slice(0, 300)}`).join('\n');
-      const res = await complete('deep', [
-        { role: 'system', content: 'Summarize these conversation episodes into 2-3 sentences capturing the key information.' },
-        { role: 'user', content: text },
-      ], undefined, { maxTokens: 300 });
+      const res = await complete(
+        'deep',
+        [
+          { role: 'system', content: 'Summarize these conversation episodes into 2-3 sentences capturing the key information.' },
+          { role: 'user', content: text },
+        ],
+        undefined,
+        { maxTokens: 300 },
+      );
 
       addTokens(Math.ceil(res.content.length / 4));
       deleteEpisodicBatch(oldest.map((e) => e.id));
@@ -303,16 +296,21 @@ async function consolidate(
   }
 
   // Steps 3-4: skip if budget is tight
-  if ((used / budget) > 0.8) return;
+  if (used / budget > 0.8) return;
 
   // Step 3: Review agenda
   const openItems = getOpenItems();
   if (openItems.length > 0) {
     const agendaText = openItems.map((a) => `[${a.status} P${a.priority}] ${a.summary}`).join('\n');
-    const res = await complete('deep', [
-      { role: 'system', content: 'Review these agenda items. Respond with JSON:\n{"updates": [{"summary": "...", "newPriority": N, "stale": boolean}]}' },
-      { role: 'user', content: `Current agenda:\n${agendaText}\n\nReprioritize and flag stale items.` },
-    ], undefined, { responseFormat: 'json', maxTokens: 400 });
+    const res = await complete(
+      'deep',
+      [
+        { role: 'system', content: 'Review these agenda items. Respond with JSON:\n{"updates": [{"summary": "...", "newPriority": N, "stale": boolean}]}' },
+        { role: 'user', content: `Current agenda:\n${agendaText}\n\nReprioritize and flag stale items.` },
+      ],
+      undefined,
+      { responseFormat: 'json', maxTokens: 400 },
+    );
 
     addTokens(Math.ceil(res.content.length / 4));
 
@@ -333,7 +331,9 @@ async function consolidate(
           }
         }
       }
-    } catch { /* parse failure — skip */ }
+    } catch {
+      /* parse failure — skip */
+    }
   }
 
   // Step 4: Reflect
@@ -341,16 +341,17 @@ async function consolidate(
   const facts = getAllSemanticFacts();
   const personality = getPersonalityAsObject();
 
-  const reflectText = [
-    `Recent interactions:\n${recentEps.map((e) => `[${e.role}] ${e.content.slice(0, 200)}`).join('\n')}`,
-    `Known facts: ${facts.length}`,
-    `Current personality: ${JSON.stringify(personality)}`,
-  ].join('\n\n');
+  const reflectText = [`Recent interactions:\n${recentEps.map((e) => `[${e.role}] ${e.content.slice(0, 200)}`).join('\n')}`, `Known facts: ${facts.length}`, `Current personality: ${JSON.stringify(personality)}`].join('\n\n');
 
-  const res = await complete('deep', [
-    { role: 'system', content: 'Reflect on recent interactions. Respond with JSON:\n{"thought": "...", "personalityUpdates": [{"key": "...", "value": "...", "reason": "..."}], "neverAdditions": ["constraints to add to never-do list"], "proactiveMessage": "..." or null}' },
-    { role: 'user', content: reflectText },
-  ], undefined, { responseFormat: 'json', maxTokens: 500 });
+  const res = await complete(
+    'deep',
+    [
+      { role: 'system', content: 'Reflect on recent interactions. Respond with JSON:\n{"thought": "...", "personalityUpdates": [{"key": "...", "value": "...", "reason": "..."}], "neverAdditions": ["constraints to add to never-do list"], "proactiveMessage": "..." or null}' },
+      { role: 'user', content: reflectText },
+    ],
+    undefined,
+    { responseFormat: 'json', maxTokens: 500 },
+  );
 
   addTokens(Math.ceil(res.content.length / 4));
 
@@ -384,7 +385,9 @@ async function consolidate(
       onMessage({ content: parsed.proactiveMessage, proactive: true });
       appendEpisodic('assistant', parsed.proactiveMessage, undefined, JSON.stringify({ proactive: true }));
     }
-  } catch { /* parse failure — skip */ }
+  } catch {
+    /* parse failure — skip */
+  }
 }
 
 // --- Config loaders (absorbed from personality.ts) ---
@@ -431,7 +434,11 @@ function buildIdentityPrompt(): string {
 function getNeverList(): string[] {
   const raw = getPersonalityAsObject().never;
   if (!raw) return ctx?.personality.never || [];
-  try { return JSON.parse(raw) as string[]; } catch { return []; }
+  try {
+    return JSON.parse(raw) as string[];
+  } catch {
+    return [];
+  }
 }
 
 function buildFastContext(content: string): ChatCompletionMessageParam[] {
@@ -527,7 +534,9 @@ function parseTriageResult(raw: string): TriageResult {
 const GREETING_RE = /^\s*(hi|hello|hey|good\s+(morning|afternoon|evening|night)|howdy|sup|yo|what'?s?\s*up)\s*[!?.]*\s*$/i;
 const CANCEL_RE = /^\s*(never\s*mind|forget\s*(it|about\s*it)|cancel\s*(that|it)?|nvm)\s*[!?.]*\s*$/i;
 
-interface ShortCircuitResult { reply: string }
+interface ShortCircuitResult {
+  reply: string;
+}
 
 function tryShortCircuit(content: string): ShortCircuitResult | null {
   if (GREETING_RE.test(content)) return { reply: 'Hey! What can I help you with?' };
